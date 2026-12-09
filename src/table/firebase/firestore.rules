@@ -1,0 +1,59 @@
+rules_version = '2';
+
+// Security rules for the table build. The web app is public (GitHub Pages), so these rules are the
+// whole access control: only Google accounts listed in members/{email} can read or write anything.
+// Deploy with: npx firebase-tools deploy --only firestore:rules
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function email() {
+      return request.auth.token.email.lower();
+    }
+
+    function isMember() {
+      return signedIn() && exists(/databases/$(database)/documents/members/$(email()));
+    }
+
+    // The allowlist: document ID is the lower-case email, { role: 'player' | 'director' | 'admin' }.
+    // Edited in the Firebase console for now. Anyone signed in may read their own entry, which is how
+    // the app finds out whether they're a member.
+    match /members/{memberEmail} {
+      allow read: if signedIn() && memberEmail == email();
+      allow write: if false;
+    }
+
+    // Heroes. Saves form a chain: each one names the writeID of the version it was based on, and is
+    // accepted only if that is the stored version. A device holding an out-of-date copy therefore can't
+    // overwrite a newer edit (the app keeps the refused version as a "conflict copy").
+    match /heroes/{heroID} {
+      function ownsStored() {
+        return resource.data.owner == request.auth.uid;
+      }
+
+      function validIncoming() {
+        return request.resource.data.owner == request.auth.uid
+          && request.resource.data.writeID is string
+          && request.resource.data.data is bytes;
+      }
+
+      allow read: if isMember() && ownsStored();
+      allow create: if isMember() && validIncoming() && request.resource.data.get('baseWriteID', null) == null;
+      allow update: if isMember() && ownsStored() && validIncoming()
+        && request.resource.data.baseWriteID == resource.data.writeID
+        && request.resource.data.writeID != resource.data.writeID;
+      allow delete: if isMember() && ownsStored();
+    }
+
+    // Everything else belongs to one user: profile, homebrew sourcebooks, session, settings.
+    match /users/{uid}/{document=**} {
+      allow read, write: if isMember() && uid == request.auth.uid;
+    }
+  }
+}

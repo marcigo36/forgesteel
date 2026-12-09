@@ -1,0 +1,151 @@
+import { getFirebase } from '@/table/firebase/firebase';
+
+export type TableRole = 'player' | 'director' | 'admin';
+
+export interface TableUser {
+	uid: string;
+	email: string;
+	name: string;
+	photoURL: string | null;
+	role: TableRole;
+}
+
+export type TableAuthState =
+	| { status: 'loading' }
+	| { status: 'signed-out' }
+	| { status: 'denied', email: string }
+	| { status: 'member', user: TableUser }
+	| { status: 'error', message: string };
+
+// Remembers the last confirmed membership, so a member can still open the app offline
+const MEMBER_CACHE_KEY = 'forgesteel-table-member';
+
+interface CachedMember {
+	uid: string;
+	role: TableRole;
+}
+
+/**
+ * Google sign-in, plus the allowlist check: a signed-in Google account may use the app only if
+ * members/{email} exists in Firestore. The security rules enforce the same thing on every read and write.
+ */
+export class TableAuth {
+	private static user: TableUser | null = null;
+
+	static get currentUser(): TableUser {
+		if (!TableAuth.user) {
+			throw new Error('Not signed in');
+		}
+		return TableAuth.user;
+	}
+
+	static watch(onChange: (state: TableAuthState) => void): () => void {
+		let cancelled = false;
+		let unsubscribe: (() => void) | null = null;
+
+		getFirebase()
+			.then(fb => {
+				if (cancelled) {
+					return;
+				}
+				unsubscribe = fb.authMod.onAuthStateChanged(fb.auth, async user => {
+					if (!user) {
+						TableAuth.user = null;
+						onChange({ status: 'signed-out' });
+						return;
+					}
+					onChange({ status: 'loading' });
+					const state = await TableAuth.checkMembership(user);
+					TableAuth.user = state.status === 'member' ? state.user : null;
+					if (!cancelled) {
+						onChange(state);
+					}
+				});
+			})
+			.catch(err => {
+				console.error(err);
+				onChange({ status: 'error', message: err instanceof Error ? err.message : String(err) });
+			});
+
+		return () => {
+			cancelled = true;
+			if (unsubscribe) {
+				unsubscribe();
+			}
+		};
+	}
+
+	static async signIn(): Promise<void> {
+		const fb = await getFirebase();
+		const provider = new fb.authMod.GoogleAuthProvider();
+		provider.setCustomParameters({ prompt: 'select_account' });
+		await fb.authMod.signInWithPopup(fb.auth, provider);
+	}
+
+	/**
+	 * Signs out and wipes this browser's copy of the cloud data, so the next person on a shared device
+	 * starts clean. Reloads the page.
+	 */
+	static async signOut(): Promise<void> {
+		const fb = await getFirebase();
+		localStorage.removeItem(MEMBER_CACHE_KEY);
+		await fb.authMod.signOut(fb.auth);
+		try {
+			await fb.fsMod.terminate(fb.db);
+			await fb.fsMod.clearIndexedDbPersistence(fb.db);
+		} catch (err) {
+			console.warn('Could not clear the offline cache', err);
+		}
+		location.reload();
+	}
+
+	private static async checkMembership(user: import('firebase/auth').User): Promise<TableAuthState> {
+		const email = (user.email ?? '').toLowerCase();
+		const isGoogle = user.providerData.some(p => p.providerId === 'google.com');
+		if (!email || !user.emailVerified || !isGoogle) {
+			return { status: 'denied', email: email || 'this account' };
+		}
+
+		const toUser = (role: TableRole): TableUser => ({
+			uid: user.uid,
+			email: email,
+			name: user.displayName || email,
+			photoURL: user.photoURL,
+			role: role
+		});
+
+		try {
+			const fb = await getFirebase();
+			const snap = await fb.fsMod.getDoc(fb.fsMod.doc(fb.db, 'members', email));
+			if (!snap.exists()) {
+				localStorage.removeItem(MEMBER_CACHE_KEY);
+				return { status: 'denied', email: email };
+			}
+			const role = TableAuth.parseRole(snap.data().role);
+			const cached: CachedMember = { uid: user.uid, role: role };
+			localStorage.setItem(MEMBER_CACHE_KEY, JSON.stringify(cached));
+			return { status: 'member', user: toUser(role) };
+		} catch (err) {
+			// Offline: trust the last confirmed membership for this account
+			const cached = TableAuth.readCachedMember();
+			if (cached && cached.uid === user.uid) {
+				return { status: 'member', user: toUser(cached.role) };
+			}
+			console.error(err);
+			return { status: 'error', message: 'Could not check your membership. Are you online?' };
+		}
+	}
+
+	private static parseRole(value: unknown): TableRole {
+		return value === 'director' || value === 'admin' ? value : 'player';
+	}
+
+	private static readCachedMember(): CachedMember | null {
+		try {
+			const raw = localStorage.getItem(MEMBER_CACHE_KEY);
+			return raw ? JSON.parse(raw) as CachedMember : null;
+		} catch {
+			return null;
+		}
+	}
+};

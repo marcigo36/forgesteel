@@ -27,6 +27,10 @@ import { WarehouseActionsPanel } from '@/components/panels/connection-settings/w
 import { useState } from 'react';
 import { useTheme } from '@/hooks/use-theme';
 
+// FORK: table account
+import { TableAccountPanel } from '@/table/components/table-account-panel';
+import { TableConfig } from '@/table/table-config';
+
 import './settings-modal.scss';
 
 interface Props {
@@ -639,6 +643,7 @@ export const SettingsModal = (props: Props) => {
 	};
 
 	const getConnections = () => {
+		if (TableConfig.enabled) { return <Expander title='Account'><TableAccountPanel /></Expander>; } // FORK: table account replaces Patreon / Warehouse
 		const getWarehouseConnection = () => {
 			if (FeatureFlags.hasFlag(FeatureFlags.warehouse.code)) {
 				return (

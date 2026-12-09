@@ -9,6 +9,10 @@ import { createRoot } from 'react-dom/client';
 import { initializeTheme } from '@/utils/theme';
 import { registerSW } from 'virtual:pwa-register';
 
+// FORK: sign-in gate (the indent rule is off so the gate can wrap the loader without re-indenting upstream's JSX)
+/* eslint-disable @stylistic/indent */
+import { TableGate } from '@/table/components/table-gate';
+
 import './style/index.scss';
 
 if (window.navigator.storage && window.navigator.storage.persist) {
@@ -33,6 +37,7 @@ root.render(
 	<ErrorBoundary>
 		<StrictMode>
 			<AppTheme>
+				<TableGate>
 				<DataLoader
 					onComplete={data => {
 						root.render(
@@ -61,6 +66,7 @@ root.render(
 						);
 					}}
 				/>
+				</TableGate>
 			</AppTheme>
 		</StrictMode>
 	</ErrorBoundary>

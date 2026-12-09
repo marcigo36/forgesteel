@@ -1,0 +1,27 @@
+.table-gate {
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 20px;
+	background-color: var(--fs-canvas);
+
+	.table-gate-card {
+		width: 100%;
+		max-width: 360px;
+		padding: 24px;
+		border-radius: 10px;
+		background-color: var(--fs-surface);
+		box-shadow: var(--fs-shadow-raised);
+
+		.table-gate-text {
+			text-align: center;
+		}
+	}
+}
+
+// The data loader labels its storage as "Local" when it isn't Patreon or a warehouse; in the
+// table build the data is in the cloud, so the label would only confuse
+.table-build .data-loader .load-states .ant-tag {
+	display: none;
+}

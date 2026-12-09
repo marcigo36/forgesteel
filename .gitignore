@@ -7,3 +7,6 @@ node_modules
 .env
 .env.local
 /.vs
+
+# FORK: Firebase emulator logs
+*-debug.log
