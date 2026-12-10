@@ -161,6 +161,18 @@ opens upstream's own windows (ability card and rolls, Vitals, Resources, Invento
 upstream panels and logic for features, retinue, background and every number. The menu's "Full sheet"
 switches the phone back to upstream's page (remembered per device).
 
+## Other pages on the same domain
+
+Every GitHub Pages project of this account shares one origin, `https://marcigo36.github.io` (the path
+doesn't separate them; `/tabwire-mcp/` is already there). Any script on any of them can read this app's
+sign-in tokens and offline copy, and act as the signed-in player. So, for every page on that domain:
+
+- no third-party scripts (analytics, CDN libraries, embeds) and no code we don't control;
+- no service worker on a root site (a `marcigo36.github.io` repo): it could intercept `/forgesteel/`.
+
+If that ever has to change, move this app to its own origin first: a free GitHub organization
+(`<org>.github.io`) or a custom domain, and update the Firebase authorized domain.
+
 ## Merge traps
 
 Most upstream changes that affect us fail loudly: a conflict on a `FORK:` line, or a type error

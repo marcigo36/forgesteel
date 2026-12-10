@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/marcigo36/forgesteel/actions/workflows/table-pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/marcigo36/forgesteel/table-pages.yml?branch=table&label=build%20and%20deploy" alt="Build and deploy"></a>
+  <a href="https://github.com/marcigo36/forgesteel/actions/workflows/table-pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/marcigo36/forgesteel/table-pages.yml?branch=main&label=build%20and%20deploy" alt="Build and deploy"></a>
   <a href="../license.md"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL v3"></a>
 </p>
 
