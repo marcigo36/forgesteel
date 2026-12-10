@@ -27,7 +27,8 @@ export const TableAccountPanel = () => {
 			Modal.warning({
 				title: 'Couldn\'t sign out',
 				content: 'This device\'s copy of your heroes couldn\'t be wiped, so you are still signed in. Close the app\'s other tabs and windows, then sign out again.',
-				onOk: () => location.reload()
+				// However it's closed: Firestore is shut down until the page reloads
+				afterClose: () => location.reload()
 			});
 		}
 	};

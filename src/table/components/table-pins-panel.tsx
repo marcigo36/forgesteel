@@ -1,4 +1,4 @@
-import { Alert, Flex, Spin, Switch } from 'antd';
+import { Alert, Flex, Spin, Switch, message } from 'antd';
 import { FirebaseStorageService, TableHeroSummary } from '@/table/firebase/firebase-storage-service';
 import { useEffect, useState } from 'react';
 import { HeaderText } from '@/components/controls/header-text/header-text';
@@ -23,7 +23,10 @@ export const TablePinsPanel = () => {
 			service.pin(id)
 				// Not pinned after all (deleted meanwhile, or switched off again): show how things stand
 				.then(ok => ok ? null : service.listTableHeroes().then(setHeroes))
-				.catch(err => setError(err instanceof Error ? err.message : String(err)));
+				.catch(err => {
+					setHeroes(list => (list ?? []).map(h => h.id === id ? { ...h, pinned: false } : h));
+					message.error(`Couldn't pin that hero: ${err instanceof Error ? err.message : String(err)}`);
+				});
 		} else {
 			service.unpin(id);
 		}

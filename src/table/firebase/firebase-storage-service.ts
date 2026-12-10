@@ -10,6 +10,7 @@ import { SourcebookData } from '@/data/sourcebook-data';
 import { SourcebookLogic } from '@/logic/sourcebook-logic';
 import { StorageService } from '@/services/storage/storage-service';
 import { TableNotices } from '@/table/table-notices';
+import { UpdateLogic } from '@/logic/update/update-logic';
 import { Utils } from '@/utils/utils';
 
 /*
@@ -114,7 +115,9 @@ export class FirebaseStorageService implements StorageService {
 	// Changes from elsewhere that arrived while this tab had a save in flight (null: deleted)
 	private readonly incoming = new Map<string, HeroDoc | null>();
 	// For each hero whose save was refused: the conflict copy that holds this tab's version
-	private readonly conflictCopies = new Map<string, Hero>();
+	private readonly conflictCopies = new Map<string, { copy: Hero, writeID: string }>();
+	// Heroes deleted in this tab: a refused save still in flight mustn't bring one back as a conflict copy
+	private readonly deletedHere = new Set<string>();
 	// Other players' heroes this user has pinned
 	private readonly pinned = new Map<string, PinnedHero>();
 	private readonly pinListeners = new Map<string, () => void>();
@@ -180,6 +183,23 @@ export class FirebaseStorageService implements StorageService {
 
 	async getHeroes(): Promise<Hero[]> {
 		const { fsMod, db } = this.handles;
+		// Heroes loaded now are brought up to date by the app; ones that arrive later (pins, live changes) here,
+		// against these sourcebooks (made ready as the app does). Loaded first, so changes can be watched for
+		// straight after the heroes are read. (This never fails: a failure here mustn't stop heroes loading.)
+		this.sourcebooksLoaded = Promise.all([ Promise.resolve().then(SourcebookData.loadAll), this.getSourcebooks().catch(() => []) ])
+			.then(([ builtIn, homebrew ]) => {
+				homebrew.forEach(sourcebook => {
+					try {
+						UpdateLogic.updateSourcebook(sourcebook);
+					} catch (err) {
+						console.error(`Error while updating sourcebook [${sourcebook.name} - ${sourcebook.id}]`, err);
+					}
+				});
+				this.sourcebooks = SourcebookLogic.getSourcebooks(builtIn, homebrew);
+			})
+			.catch(err => console.warn('Could not load sourcebooks to update heroes with', err));
+		await this.sourcebooksLoaded;
+
 		const q = fsMod.query(fsMod.collection(db, 'heroes'), fsMod.where('owner', '==', this.uid));
 		const snap = await fsMod.getDocs(q);
 		const heroes: Hero[] = [];
@@ -189,16 +209,8 @@ export class FirebaseStorageService implements StorageService {
 				heroes.push(hero);
 			}
 		});
-
-		// Heroes loaded now are brought up to date by the app; ones that arrive later (pins, live changes) here.
-		// Loaded before watching for changes, so those are brought up to date against them. (This never fails:
-		// a failure here mustn't stop the heroes loading.)
-		this.sourcebooksLoaded = Promise.all([ Promise.resolve().then(SourcebookData.loadAll), this.getSourcebooks().catch(() => []) ])
-			.then(([ builtIn, homebrew ]) => {
-				this.sourcebooks = SourcebookLogic.getSourcebooks(builtIn, homebrew);
-			})
-			.catch(err => console.warn('Could not load sourcebooks to update heroes with', err));
-		await this.sourcebooksLoaded;
+		// Straight away: a change that arrives from now on isn't missed
+		this.watchHeroes();
 
 		if (this.isDirector) {
 			for (const id of await this.getPinIDs()) {
@@ -225,7 +237,6 @@ export class FirebaseStorageService implements StorageService {
 			}
 		}
 
-		this.watchHeroes();
 		return heroes;
 	}
 
@@ -244,8 +255,9 @@ export class FirebaseStorageService implements StorageService {
 		if (version && lineage && !lineage.has(version)) {
 			// This edit was made on a version from before a change that came from elsewhere: saving it would
 			// silently undo that change. Keep it as a copy, and keep showing the stored version.
-			this.saveConflictCopy(hero);
 			const stored = this.latest.get(hero.id);
+			// (Deleted elsewhere: the error below says so, instead of the clash notice)
+			this.saveConflictCopy(hero, stored ? 'clash' : 'deleted', `${hero.id}:${version}`);
 			if (!stored) {
 				// Deleted elsewhere: there's no stored version to go back to
 				throw new Error(`${hero.name} was deleted on another device. Your changes were kept as "${hero.name} (conflict copy)".`);
@@ -253,6 +265,8 @@ export class FirebaseStorageService implements StorageService {
 			return stored;
 		}
 
+		// (Saved again after being deleted here: an imported hero file, say)
+		this.deletedHere.delete(hero.id);
 		// A first save is refused only if the ID is taken: hero IDs come from hero files, so two players who
 		// import the same file have heroes with the same ID
 		const firstSave = !this.heads.has(hero.id);
@@ -267,9 +281,9 @@ export class FirebaseStorageService implements StorageService {
 
 	async deleteHero(id: string): Promise<void> {
 		// A deleted conflict copy must not come back with the next conflict on its original
-		for (const [ original, copy ] of this.conflictCopies) {
-			if (copy.id === id) {
-				this.conflictCopies.delete(original);
+		for (const [ key, entry ] of this.conflictCopies) {
+			if (entry.copy.id === id) {
+				this.conflictCopies.delete(key);
 			}
 		}
 		if (this.pinned.has(id)) {
@@ -280,6 +294,7 @@ export class FirebaseStorageService implements StorageService {
 
 		const { fsMod, db } = this.handles;
 		this.forget(id);
+		this.deletedHere.add(id);
 		// Not awaited, so deleting works offline; the delete is sent when the connection comes back
 		fsMod.deleteDoc(fsMod.doc(db, 'heroes', id))
 			.catch(err => TableNotices.saveFailed('the deletion', err));
@@ -428,6 +443,10 @@ export class FirebaseStorageService implements StorageService {
 			TableNotices.saveFailed(hero.name, err);
 			return;
 		}
+		if (this.deletedHere.has(hero.id)) {
+			// Deleted in this tab since: nothing to keep
+			return;
+		}
 		if (!this.handles.auth.currentUser) {
 			// Signed out (in another tab, say): not a clash, and a copy couldn't be saved either
 			TableNotices.saveFailed(hero.name, new Error('You were signed out. Sign in again, then make the change again.'));
@@ -438,16 +457,20 @@ export class FirebaseStorageService implements StorageService {
 		this.saveConflictCopy(hero, firstSave ? 'id-taken' : 'clash');
 	}
 
-	private saveConflictCopy(hero: Hero, reason: 'clash' | 'id-taken' = 'clash') {
-		let copy = this.conflictCopies.get(hero.id);
+	/**
+	 * Saves the hero as a new copy. Saves refused one after another (taps on a sheet that's behind, say) go
+	 * into the same copy, keyed by `series`; a copy that has been changed since is never written over.
+	 */
+	private saveConflictCopy(hero: Hero, reason: 'clash' | 'id-taken' | 'deleted' = 'clash', series = hero.id) {
+		const known = this.conflictCopies.get(series);
+		let copy = known && this.heads.get(known.copy.id) === known.writeID ? known.copy : null;
 		if (!copy) {
-			const name = reason === 'clash' ? `${hero.name} (conflict copy)` : `${hero.name} (copy)`;
+			const name = reason === 'id-taken' ? `${hero.name} (copy)` : `${hero.name} (conflict copy)`;
 			copy = { ...Utils.copy(hero), id: Utils.guid(), name: name };
-			this.conflictCopies.set(hero.id, copy);
 			if (reason === 'clash') {
-				TableNotices.conflictCopySaved(hero.name, copy.name);
-			} else {
-				TableNotices.heroFileAlreadyAtTable(hero.name, copy.name);
+				TableNotices.conflictCopySaved(hero.name, copy.name, hero.id);
+			} else if (reason === 'id-taken') {
+				TableNotices.heroFileAlreadyAtTable(hero.name, copy.name, hero.id);
 			}
 		}
 		// The copy is this user's own hero, in the original's real folder
@@ -458,10 +481,20 @@ export class FirebaseStorageService implements StorageService {
 		const name = copy.name;
 		// Later refusals carry later edits, so the copy always ends up with this tab's latest version
 		const writeID = this.writeHero(version, e => TableNotices.saveFailed(name, e));
+		this.conflictCopies.set(series, { copy: copy, writeID: writeID });
 		this.lineages.set(copy.id, new Set([ writeID ]));
 		const shown: VersionedHero = { ...version, tableVersion: writeID };
 		this.latest.set(copy.id, shown);
 		this.app?.showStoredHero(shown);
+		if (reason === 'id-taken') {
+			// The imported hero was never stored (the ID is someone else's hero): only the copy remains
+			const original = this.latest.get(hero.id);
+			this.forget(hero.id);
+			this.deletedHere.add(hero.id);
+			if (original) {
+				this.app?.forgetHero(original);
+			}
+		}
 	}
 
 	/**
@@ -534,7 +567,7 @@ export class FirebaseStorageService implements StorageService {
 			if (this.pinned.has(id)) {
 				this.unpin(id);
 				if (hero) {
-					TableNotices.pinnedHeroDeleted(hero.name);
+					TableNotices.pinnedHeroDeleted(hero.name, id);
 				}
 				return;
 			}
@@ -545,7 +578,7 @@ export class FirebaseStorageService implements StorageService {
 			if (hero && app) {
 				app.forgetHero(hero);
 			} else if (hero) {
-				TableNotices.changedElsewhere(hero.name);
+				TableNotices.changedElsewhere(hero.name, id);
 			}
 			return;
 		}
@@ -556,7 +589,7 @@ export class FirebaseStorageService implements StorageService {
 		}
 		if (!app) {
 			// Without the app hook, the player has to reload; saves until then become conflict copies
-			TableNotices.changedElsewhere(hero.name);
+			TableNotices.changedElsewhere(hero.name, id);
 			return;
 		}
 		this.upgrade(hero);
@@ -564,7 +597,7 @@ export class FirebaseStorageService implements StorageService {
 		// Tell players when someone else (the director) changed their hero
 		const user = this.user ?? TableAuth.currentUser;
 		if (doc.owner === user.uid && doc.editedBy && doc.editedBy !== user.uid) {
-			TableNotices.changedBy(hero.name, doc.editedByName || 'someone else');
+			TableNotices.changedBy(hero.name, doc.editedByName || 'someone else', id);
 		}
 	}
 
@@ -701,7 +734,7 @@ export class FirebaseStorageService implements StorageService {
 		fsMod.setDoc(ref, { ...fields, writeID: writeID, baseWriteID: base, updatedAt: fsMod.serverTimestamp() })
 			.catch(err => {
 				if ((err as { code?: string }).code === 'permission-denied' && this.handles.auth.currentUser) {
-					TableNotices.changedElsewhere(what);
+					TableNotices.changedElsewhere(what, ref.path);
 					return;
 				}
 				if (this.storedVersions.get(ref.path) === writeID) {

@@ -19,9 +19,10 @@ const reloadButton = (
 );
 
 export class TableNotices {
-	static changedElsewhere = (heroName: string) => {
+	// Each notice is keyed by what it's about (a hero's ID), so notices about two heroes don't replace each other
+	static changedElsewhere = (heroName: string, id = heroName) => {
 		notification.warning({
-			key: `table-changed-elsewhere-${heroName}`,
+			key: `table-changed-elsewhere-${id}`,
 			title: 'Changed on another device',
 			description: `${heroName} was changed on another device or tab. Reload to get the latest version; edits made here before reloading won't be saved.`,
 			actions: reloadButton,
@@ -30,9 +31,9 @@ export class TableNotices {
 		});
 	};
 
-	static conflictCopySaved = (heroName: string, copyName: string) => {
+	static conflictCopySaved = (heroName: string, copyName: string, id = heroName) => {
 		notification.warning({
-			key: `table-conflict-${heroName}`,
+			key: `table-conflict-${id}`,
 			title: 'Edits from two devices clashed',
 			description: `Your changes to ${heroName} were made on a version from before someone else's change. Nothing is lost: your version was saved as "${copyName}", next to the current ${heroName}.`,
 			duration: 0,
@@ -40,9 +41,9 @@ export class TableNotices {
 		});
 	};
 
-	static heroFileAlreadyAtTable = (heroName: string, copyName: string) => {
+	static heroFileAlreadyAtTable = (heroName: string, copyName: string, id = heroName) => {
 		notification.info({
-			key: `table-id-taken-${heroName}`,
+			key: `table-id-taken-${id}`,
 			title: `${heroName} is already at the table`,
 			description: `This hero file was already imported, by someone else or on another of your devices. Your import was saved as "${copyName}".`,
 			duration: 0,
@@ -51,13 +52,13 @@ export class TableNotices {
 	};
 
 	// A one-line message at the very top: the change itself is already on screen, and must not be covered
-	static changedBy = (heroName: string, byName: string) => {
-		message.info({ key: `table-changed-by-${heroName}`, content: `${byName} changed ${heroName}`, duration: 3 });
+	static changedBy = (heroName: string, byName: string, id = heroName) => {
+		message.info({ key: `table-changed-by-${id}`, content: `${byName} changed ${heroName}`, duration: 3 });
 	};
 
-	static pinnedHeroDeleted = (heroName: string) => {
+	static pinnedHeroDeleted = (heroName: string, id = heroName) => {
 		notification.info({
-			key: `table-pinned-deleted-${heroName}`,
+			key: `table-pinned-deleted-${id}`,
 			title: `${heroName} was deleted`,
 			description: 'Its owner deleted this hero, so it is no longer pinned.',
 			duration: 0,

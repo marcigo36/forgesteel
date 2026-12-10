@@ -479,9 +479,12 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		for (const [ email, role ] of [ [ 'bob@gmail.com', 'player' ], [ 'dm@gmail.com', 'director' ] ] as const) {
 			const device = await openDevice(email, role);
 			await device.load();
-			await device.service().putHero(withNote(file, `${email}'s import`));
+			// (shown as the app would, as soon as it's saved)
+			device.display.showStoredHero(await device.service().putHero(withNote(file, `${email}'s import`)));
 			await until(() => !!device.display.heroes.find(h => h.name === 'Pregen Pip (copy)'), `${email}'s copy`);
 			await device.settle();
+			// Only the copy is left: the import itself was never stored
+			expect(device.display.find(file.id)).toBeUndefined();
 
 			const again = await openDevice(email, role);
 			const theirs = await again.load();
@@ -525,6 +528,40 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		const c = await openDevice('alice@gmail.com');
 		const copies = (await c.load()).filter(h => h.name === 'Twice (conflict copy)').map(h => h.state.notes).sort();
 		expect(copies).toEqual([ 'first clash', 'second clash' ]);
+	});
+
+	test('a later clash never writes over an earlier conflict copy', async () => {
+		const a = await openDevice('alice@gmail.com');
+		const hero = makeHero('Keeper');
+		await a.service().putHero(hero);
+		await a.settle();
+
+		const b = await openDevice('alice@gmail.com');
+		await b.load();
+		const builderCopy = withNote(b.display.find(hero.id)!, 'level-up in the builder');
+
+		// A's change arrives; B's builder then saves its old copy: kept as a conflict copy
+		hero.state.notes = 'A one';
+		await a.service().putHero(hero);
+		await a.settle();
+		await until(() => b.display.find(hero.id)?.state.notes === 'A one', 'A\'s change on B');
+		await b.service().putHero(builderCopy);
+		await b.settle();
+
+		// B, offline, taps the sheet while A changes the hero again: that clash gets a copy of its own
+		await b.handles.fsMod.disableNetwork(b.handles.db);
+		const tap = b.service().putHero(withNote(b.display.find(hero.id)!, 'stamina tap'));
+		hero.state.notes = 'A two';
+		await a.service().putHero(hero);
+		await a.settle();
+		await tap;
+		await b.handles.fsMod.enableNetwork(b.handles.db);
+		await until(() => notices.conflictCopySaved.length === 2, 'the second clash');
+		await b.settle();
+
+		const c = await openDevice('alice@gmail.com');
+		const copies = (await c.load()).filter(h => h.name === 'Keeper (conflict copy)').map(h => h.state.notes).sort();
+		expect(copies).toEqual([ 'level-up in the builder', 'stamina tap' ]);
 	});
 
 	test('a pin switched off again before it loaded doesn\'t stick', async () => {
