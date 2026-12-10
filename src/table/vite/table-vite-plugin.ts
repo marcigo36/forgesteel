@@ -5,8 +5,26 @@ import type { Plugin } from 'vite';
  * Firebase settings are present (from .env.local or the environment), as the app's own table features do.
  *
  * - Removes upstream's Google Analytics tag: the table's players shouldn't be tracked,
- *   and their visits shouldn't land in forgesteel.net's statistics.
+ *   and their visits shouldn't land in forgesteel.net's statistics. A do-nothing gtag takes its
+ *   place, because upstream's code calls gtag directly (for example on every hero save) and
+ *   would throw without it.
  */
+const GTAG_STUB = '<script>window.gtag = function () {};</script>';
+
+/**
+ * The table build's index.html: upstream's analytics tag swapped for the do-nothing gtag.
+ */
+export const removeAnalytics = (html: string): string => {
+	const stripped = html
+		.replace(/<!-- Google tag \(gtag\.js\) -->\s*<script[^>]*googletagmanager[^>]*><\/script>\s*<script>[\s\S]*?gtag\('config'[^<]*<\/script>/, '');
+	// If upstream reworded its tag, the pattern above no longer matches: stop the build rather
+	// than quietly ship analytics in the table build
+	if (/googletagmanager|gtag\(/.test(stripped)) {
+		throw new Error('table-vite-plugin: upstream\'s analytics tag in index.html changed; update the pattern that removes it');
+	}
+	return stripped.replace('</head>', `\t${GTAG_STUB}\n</head>`);
+};
+
 export const tableVitePlugin = (): Plugin => {
 	let isTableBuild = false;
 
@@ -21,14 +39,7 @@ export const tableVitePlugin = (): Plugin => {
 				if (!isTableBuild) {
 					return html;
 				}
-				const stripped = html
-					.replace(/<!-- Google tag \(gtag\.js\) -->\s*<script[^>]*googletagmanager[^>]*><\/script>\s*<script>[\s\S]*?gtag\('config'[^<]*<\/script>/, '');
-				// If upstream reworded its tag, the pattern above no longer matches: stop the build rather
-				// than quietly ship analytics in the table build
-				if (/googletagmanager|gtag\(/.test(stripped)) {
-					throw new Error('table-vite-plugin: upstream\'s analytics tag in index.html changed; update the pattern that removes it');
-				}
-				return stripped;
+				return removeAnalytics(html);
 			}
 		}
 	};
