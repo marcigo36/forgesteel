@@ -26,6 +26,7 @@ Changes to upstream's own files are kept to a few lines, each marked `FORK:`
 | `src/index.tsx` | Wraps the data loader in `TableGate` (sign-in and allowlist). Turns off the indent lint rule for the file so upstream's JSX needn't be re-indented. |
 | `src/components/modals/settings/settings-modal.tsx` | The Connections section (Patreon / Warehouse) becomes an Account section with sign-out. |
 | `vite.config.ts` | `base` from `FORGESTEEL_BASE`; manifest and service worker paths made relative so the app works under `/forgesteel/`; adds `tableVitePlugin` (removes upstream's analytics tag from our build). |
+| `src/components/main/app-routes.tsx` | The hero view route loads `TableHeroViewPage`, which shows our phone hero sheet at 600px and narrower and upstream's `HeroViewPage` otherwise. |
 | `package.json`, `package-lock.json` | Adds the `firebase` dependency. |
 | `.gitignore` | Ignores the Firebase emulator logs. |
 
@@ -82,6 +83,10 @@ npm install
 npm run start                      # http://localhost:5173/
 ```
 
+To try it on a phone over Wi-Fi, run `npx vite --host` and open the Network address it prints.
+For Google sign-in to work there, add that IP address under Firebase console → Authentication →
+Settings → Authorized domains.
+
 ### Tests
 
 `npx vitest run` skips the cloud storage tests. To run them against the Firebase emulators (needs Java 21):
@@ -100,3 +105,15 @@ based on, and the rules only accept it if that is the stored one, so an out-of-d
 of edits queued offline) can never overwrite a newer edit. A
 refused save is kept as a "<name> (conflict copy)" hero. Writes don't wait for the server, so the app
 keeps working offline and syncs when the connection returns.
+
+## Phone hero sheet
+
+`src/table/play/`. On screens 600px wide and narrower (phones; tablets keep upstream's layout), the hero
+view is a play-first sheet: a name bar with a ⋯ menu (in place of upstream's top and bottom bars),
+an always-visible vitals strip (stamina, recoveries, heroic resource, surges, conditions), and tabs for
+Actions, Hero, Features and Retinue. It takes the same props as upstream's `HeroViewPage`, so every tap
+opens upstream's own windows (ability card and rolls, Vitals, Resources, Inventory, ...) and reuses
+upstream panels and logic for features, retinue, background and every number. The menu's "Full sheet"
+switches the phone back to upstream's page (remembered per device). Its styles only use upstream's
+theme variables and the class names of upstream components we embed: after a merge, check the hero
+sheet on a 375px-wide screen.

@@ -18,7 +18,7 @@ const HelpPage = lazy(() => import('@/components/pages/help/help-page').then(m =
 const HeroEditPage = lazy(() => import('@/components/pages/heroes/hero-edit/hero-edit-page').then(m => ({ default: m.HeroEditPage })));
 const HeroListPage = lazy(() => import('@/components/pages/heroes/hero-list/hero-list-page').then(m => ({ default: m.HeroListPage })));
 const HeroSheetPreviewPage = lazy(() => import('@/components/pages/heroes/hero-sheet/hero-sheet-preview-page').then(m => ({ default: m.HeroSheetPreviewPage })));
-const HeroViewPage = lazy(() => import('@/components/pages/heroes/hero-view/hero-view-page').then(m => ({ default: m.HeroViewPage })));
+const HeroViewPage = lazy(() => import('@/table/play/table-hero-view-page').then(m => ({ default: m.TableHeroViewPage }))); // FORK: phone hero sheet; upstream: '@/components/pages/heroes/hero-view/hero-view-page', m.HeroViewPage
 const LibraryEditPage = lazy(() => import('@/components/pages/library/library-edit/library-edit-page').then(m => ({ default: m.LibraryEditPage })));
 const LibraryListPage = lazy(() => import('@/components/pages/library/library-list/library-list-page').then(m => ({ default: m.LibraryListPage })));
 const LibraryPrintPage = lazy(() => import('@/components/pages/library/library-print/library-print-page').then(m => ({ default: m.LibraryPrintPage })));

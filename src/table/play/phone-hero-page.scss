@@ -1,0 +1,493 @@
+// The phone hero sheet. Colours, surfaces and shadows come from upstream's --fs-* theme variables,
+// so it matches the rest of Forge Steel in light and dark mode.
+
+$tap: 44px;
+
+.phone-hero-page {
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	background-color: var(--fs-canvas);
+
+	button {
+		font: inherit;
+		color: inherit;
+	}
+
+	// #region Top bar
+
+	.phone-top-bar {
+		flex: 0 0 auto;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 4px 4px 4px 0;
+		background-color: var(--fs-chrome);
+		border-bottom: 1px solid var(--fs-chrome-edge);
+		color: var(--fs-chrome-text);
+
+		.phone-icon-button {
+			width: $tap;
+			height: $tap;
+			font-size: 18px;
+		}
+
+		.phone-top-bar-name {
+			flex: 1 1 0;
+			min-width: 0;
+
+			.phone-hero-name {
+				font-size: 17px;
+				font-weight: 700;
+				letter-spacing: 1px;
+				text-transform: uppercase;
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				color: var(--fs-text-strong);
+			}
+
+			.phone-hero-description {
+				font-size: 12px;
+				color: var(--fs-text-muted);
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
+		}
+	}
+
+	// #endregion
+
+	// #region Vitals
+
+	.phone-vitals {
+		flex: 0 0 auto;
+		padding: 8px 8px 0 8px;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+
+		.phone-vitals-row {
+			display: flex;
+			gap: 6px;
+		}
+
+		.phone-vital {
+			flex: 1 1 0;
+			min-width: 0;
+			min-height: 52px;
+			padding: 6px 4px;
+			border: 1px solid var(--fs-card-outline);
+			border-radius: 10px;
+			background: var(--fs-surface-raised);
+			box-shadow: var(--fs-shadow-raised);
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			cursor: pointer;
+
+			&:active {
+				background: var(--fs-accent-wash);
+			}
+
+			.phone-vital-label {
+				font-size: 10px;
+				font-weight: 600;
+				letter-spacing: 1px;
+				text-transform: uppercase;
+				color: var(--fs-text-muted);
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				max-width: 100%;
+			}
+
+			.phone-vital-value {
+				font-size: 20px;
+				line-height: 24px;
+				font-weight: 600;
+				color: var(--fs-text-strong);
+				white-space: nowrap;
+
+				.phone-vital-max {
+					font-size: 13px;
+					font-weight: 400;
+					color: var(--fs-text-muted);
+				}
+
+				.phone-vital-temp {
+					margin-left: 3px;
+					font-size: 13px;
+					color: var(--fs-accent);
+				}
+			}
+
+			&.stamina {
+				flex: 1.6 1 0;
+			}
+
+			.phone-stamina-bar {
+				margin-top: 3px;
+				width: 80%;
+				height: 4px;
+				border-radius: 2px;
+				background: var(--fs-surface-sunken);
+				overflow: hidden;
+
+				& > div {
+					height: 100%;
+					background: var(--fs-accent);
+				}
+			}
+
+			&.warning {
+				background: rgba(255, 166, 0, 0.18);
+				border-color: orange;
+
+				.phone-stamina-bar > div {
+					background: orange;
+				}
+			}
+
+			&.danger {
+				background: rgba(255, 0, 0, 0.15);
+				border-color: red;
+
+				.phone-stamina-bar > div {
+					background: red;
+				}
+			}
+		}
+
+		.phone-conditions {
+			display: flex;
+			gap: 4px;
+			overflow-x: auto;
+			scrollbar-width: none;
+			padding-bottom: 2px;
+			cursor: pointer;
+
+			.ant-tag {
+				margin: 0;
+				font-size: 13px;
+				line-height: 24px;
+				white-space: nowrap;
+			}
+
+			.phone-condition-ends {
+				opacity: 0.75;
+				font-size: 12px;
+			}
+
+			// antd's warning tag text is too pale on the light theme to read at a glance
+			html[data-theme='light'] & .ant-tag-warning {
+				color: #8a5300;
+				border-color: #f0b44a;
+			}
+
+			html[data-theme='light'] & .ant-tag-error {
+				color: #a8071a;
+				border-color: #ff7875;
+			}
+		}
+	}
+
+	&.condensed .phone-vitals {
+		padding-top: 4px;
+
+		.phone-vital {
+			min-height: 34px;
+			padding: 2px 4px;
+			flex-direction: row;
+			gap: 4px;
+
+			.phone-vital-label {
+				display: none;
+			}
+
+			.phone-vital-value {
+				font-size: 16px;
+				line-height: 20px;
+			}
+
+			.phone-stamina-bar {
+				display: none;
+			}
+		}
+
+		// Condensed, the value alone has to say what it is
+		.phone-vital::before {
+			content: attr(data-short);
+			font-size: 10px;
+			font-weight: 600;
+			letter-spacing: 0.5px;
+			text-transform: uppercase;
+			color: var(--fs-text-muted);
+		}
+
+		.phone-conditions .ant-tag {
+			line-height: 20px;
+			font-size: 12px;
+		}
+	}
+
+	.phone-vital {
+		transition: min-height 120ms ease-out;
+	}
+
+	// #endregion
+
+	// #region Content
+
+	.phone-content {
+		flex: 1 1 0;
+		overflow-x: hidden;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding: 0 8px 16px 8px;
+		position: relative;
+
+		.phone-jumps {
+			position: sticky;
+			top: 0;
+			z-index: 2;
+			margin: 0 -8px;
+			padding: 8px;
+			display: flex;
+			gap: 6px;
+			overflow-x: auto;
+			scrollbar-width: none;
+			background: var(--fs-canvas);
+
+			.phone-jump {
+				flex: 0 0 auto;
+				height: 32px;
+				padding: 0 12px;
+				border: none;
+				border-radius: 16px;
+				background: var(--fs-control-surface);
+				font-size: 13px;
+				white-space: nowrap;
+				cursor: pointer;
+
+				&.active {
+					background: var(--fs-accent);
+					color: #fff;
+				}
+			}
+		}
+
+		.phone-section {
+			margin-bottom: 8px;
+
+			// Upstream's HeaderText, set smaller: the jump chips above already name the sections
+			.phone-section-title {
+				margin: 4px 0 6px 0;
+				padding: 2px 0;
+
+				.header-text-content {
+					min-height: 24px;
+
+					.header-text {
+						font-size: 12px;
+						letter-spacing: 1.5px;
+						color: var(--fs-text-muted);
+					}
+				}
+			}
+
+			// Upstream's features panel: its search and options go on their own line under the title
+			&.phone-features .header-text-panel {
+				flex-wrap: wrap;
+
+				.header-text-content {
+					flex: 0 0 auto;
+				}
+
+				& > :not(.header-text-content) {
+					flex: 1 1 100%;
+				}
+			}
+		}
+
+		.phone-ability-list {
+			display: flex;
+			flex-direction: column;
+			gap: 6px;
+		}
+
+		.phone-ability {
+			width: 100%;
+			min-height: $tap + 8px;
+			padding: 8px 12px;
+			border: 1px solid var(--fs-card-outline);
+			border-radius: 10px;
+			background: var(--fs-surface-raised);
+			box-shadow: var(--fs-shadow-raised);
+			text-align: left;
+			cursor: pointer;
+
+			&:active {
+				background: var(--fs-accent-wash);
+			}
+
+			.phone-ability-head {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 8px;
+
+				.phone-ability-name {
+					font-size: 15px;
+					font-weight: 700;
+					color: var(--fs-text-strong);
+					min-width: 0;
+					overflow: hidden;
+					text-overflow: ellipsis;
+					white-space: nowrap;
+				}
+
+				.pill {
+					flex: 0 0 auto;
+				}
+			}
+
+			.phone-ability-meta {
+				margin-top: 2px;
+				font-size: 13px;
+				color: var(--fs-text-muted);
+			}
+
+			.phone-ability-trigger {
+				margin-top: 4px;
+				font-size: 13px;
+				font-style: italic;
+				display: -webkit-box;
+				-webkit-line-clamp: 2;
+				-webkit-box-orient: vertical;
+				overflow: hidden;
+			}
+		}
+
+		.phone-characteristics {
+			.stats-row {
+				padding: 8px 2px;
+
+				.stats-row-caption {
+					margin: 6px 2px 0 2px;
+					padding-top: 6px;
+				}
+			}
+		}
+
+		.stats-row .ant-statistic-content {
+			font-size: 20px;
+		}
+
+		.stats-row .ant-statistic-title {
+			font-size: 10px;
+			text-transform: uppercase;
+			letter-spacing: 0.5px;
+			white-space: nowrap;
+		}
+
+		.phone-tag-group {
+			margin-bottom: 10px;
+
+			.phone-tag-group-label {
+				margin-bottom: 4px;
+				font-size: 10px;
+				font-weight: 600;
+				letter-spacing: 1px;
+				text-transform: uppercase;
+				color: var(--fs-text-muted);
+			}
+
+			.ant-tag {
+				margin: 0;
+				font-size: 13px;
+				line-height: 24px;
+			}
+		}
+	}
+
+	// #endregion
+
+	// #region Tab bar
+
+	.phone-tab-bar {
+		flex: 0 0 auto;
+		display: flex;
+		padding-bottom: env(safe-area-inset-bottom);
+		background-color: var(--fs-chrome);
+		border-top: 1px solid var(--fs-chrome-edge);
+
+		.phone-tab {
+			flex: 1 1 0;
+			height: 52px;
+			border: none;
+			background: none;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: 2px;
+			font-size: 11px;
+			color: var(--fs-text-muted);
+			cursor: pointer;
+
+			.anticon {
+				font-size: 20px;
+			}
+
+			&.active {
+				color: var(--fs-accent);
+				font-weight: 600;
+			}
+		}
+	}
+
+	// #endregion
+}
+
+.phone-menu {
+	border-radius: 14px 14px 0 0;
+
+	.phone-menu-grid {
+		display: grid;
+		grid-template-columns: 1fr 1fr 1fr;
+		gap: 6px;
+
+		.ant-btn {
+			height: 44px;
+			padding: 0 4px;
+			white-space: normal;
+			line-height: 1.1;
+		}
+	}
+
+	.phone-menu-actions {
+		display: grid;
+		grid-template-columns: repeat(5, 1fr);
+		gap: 2px;
+
+		.ant-btn {
+			height: 56px;
+			padding: 0;
+			display: flex;
+			flex-direction: column;
+			gap: 2px;
+			font-size: 12px;
+
+			.anticon {
+				font-size: 18px;
+			}
+		}
+	}
+
+	.ant-btn-dangerous {
+		height: 44px;
+	}
+}
