@@ -4,6 +4,7 @@ import { TableAuth, TableAuthState } from '@/table/table-auth';
 import { GoogleOutlined } from '@ant-design/icons';
 import { LogoPanel } from '@/components/panels/logo/logo-panel';
 import { TableConfig } from '@/table/table-config';
+import { installStatusTint } from '@/table/status-tint';
 
 import './table-gate.scss';
 
@@ -15,6 +16,9 @@ interface Props {
  * Shows its children only to a signed-in member of the table. In a build without a Firebase
  * configuration it does nothing, so the app runs as plain local-only Forge Steel.
  */
+// The iOS home-screen status bar colour, on every screen (see status-tint.ts)
+installStatusTint();
+
 export const TableGate = (props: Props) => {
 	if (!TableConfig.enabled) {
 		return props.children;
