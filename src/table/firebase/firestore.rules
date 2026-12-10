@@ -58,9 +58,7 @@ service cloud.firestore {
             && request.resource.data.ownerName == resource.data.ownerName;
       }
 
-      // Anyone may find that an ID is free (resource == null): hero IDs come from hero files, and the app
-      // checks before a hero's first save that no one else's hero already has its ID
-      allow read: if isMember() && (resource == null || ownsStored() || isDirector());
+      allow read: if isMember() && (ownsStored() || isDirector());
       allow create: if isMember() && validContent()
         && request.resource.data.owner == request.auth.uid
         && request.resource.data.ownerEmail == email()

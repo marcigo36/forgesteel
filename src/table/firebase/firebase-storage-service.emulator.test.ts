@@ -18,7 +18,8 @@ const notices = vi.hoisted(() => ({
 	conflictCopySaved: [] as string[],
 	saveFailed: [] as string[],
 	changedBy: [] as string[],
-	pinnedHeroDeleted: [] as string[]
+	pinnedHeroDeleted: [] as string[],
+	heroFileAlreadyAtTable: [] as string[]
 }));
 const current = vi.hoisted(() => ({ handles: null as unknown, user: null as unknown }));
 
@@ -28,7 +29,8 @@ vi.mock('@/table/table-notices', () => ({
 		conflictCopySaved: (name: string) => notices.conflictCopySaved.push(name),
 		saveFailed: (what: string) => notices.saveFailed.push(what),
 		changedBy: (name: string, by: string) => notices.changedBy.push(`${name} by ${by}`),
-		pinnedHeroDeleted: (name: string) => notices.pinnedHeroDeleted.push(name)
+		pinnedHeroDeleted: (name: string) => notices.pinnedHeroDeleted.push(name),
+		heroFileAlreadyAtTable: (_heroName: string, copyName: string) => notices.heroFileAlreadyAtTable.push(copyName)
 	}
 }));
 // The service shows outside changes through upstream's DataManager; each test device gets its own display
@@ -427,26 +429,19 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		for (const [ email, role ] of [ [ 'bob@gmail.com', 'player' ], [ 'dm@gmail.com', 'director' ] ] as const) {
 			const device = await openDevice(email, role);
 			await device.load();
-			const imported = { ...structuredClone(file), name: `Pip for ${email}` };
-			const saved = await device.service().putHero(imported);
+			await device.service().putHero(withNote(file, `${email}'s import`));
+			await until(() => !!device.display.heroes.find(h => h.name === 'Pregen Pip (copy)'), `${email}'s copy`);
 			await device.settle();
-			expect(saved.id).not.toBe(file.id);
 
 			const again = await openDevice(email, role);
 			const theirs = await again.load();
-			expect(theirs.find(h => h.id === saved.id)?.name).toBe(`Pip for ${email}`);
+			expect(theirs.find(h => h.name === 'Pregen Pip (copy)')?.state.notes).toBe(`${email}'s import`);
 			expect(theirs.some(h => h.id === file.id)).toBe(false);
-
-			// Later saves under the old ID carry on with the new one
-			const edited = withNote(imported, 'later edit');
-			await device.service().putHero(edited);
-			await device.settle();
-			const third = await openDevice(email, role);
-			expect((await third.load()).find(h => h.id === saved.id)?.state.notes).toBe('later edit');
 		}
 
 		const check = await openDevice('alice@gmail.com');
 		expect((await check.load()).find(h => h.id === file.id)?.name).toBe('Pregen Pip');
+		expect(notices.heroFileAlreadyAtTable).toEqual([ 'Pregen Pip (copy)', 'Pregen Pip (copy)' ]);
 		expect(notices.conflictCopySaved).toEqual([]);
 		expect(notices.saveFailed).toEqual([]);
 	});
@@ -524,35 +519,6 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		expect(notices.conflictCopySaved).toEqual([]);
 		const check = await openDevice('alice@gmail.com');
 		expect((await check.load()).find(h => h.id === hero.id)?.state.notes).toBe('from the DM');
-	});
-
-	test('after a hero gets a new ID, an old copy can\'t overwrite a change made since', async () => {
-		const alice = await openDevice('alice@gmail.com');
-		const file = makeHero('Shared file');
-		await alice.service().putHero(structuredClone(file));
-		await alice.settle();
-
-		// Bob imports the same file; his builder keeps a copy with the old ID
-		const bob = await openDevice('bob@gmail.com');
-		await bob.load();
-		const builderCopy = structuredClone(file);
-		const saved = await bob.service().putHero(structuredClone(file));
-		await bob.settle();
-
-		// Bob's other device changes the hero under its new ID; the first device sees it
-		const other = await openDevice('bob@gmail.com');
-		await other.load();
-		await other.service().putHero(withNote(other.display.find(saved.id)!, 'from the other device'));
-		await other.settle();
-		await until(() => bob.display.find(saved.id)?.state.notes === 'from the other device', 'the change to reach Bob\'s first device');
-
-		// The builder's old copy is saved: it must not undo that change
-		await bob.service().putHero(withNote(builderCopy, 'from the old builder copy'));
-		await bob.settle();
-		const check = await openDevice('bob@gmail.com');
-		const all = await check.load();
-		expect(all.find(h => h.id === saved.id)?.state.notes).toBe('from the other device');
-		expect(all.find(h => h.name === 'Shared file (conflict copy)')?.state.notes).toBe('from the old builder copy');
 	});
 
 	test('a save refused because the player was signed out says so, instead of making a conflict copy', async () => {

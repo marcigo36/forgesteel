@@ -1,4 +1,3 @@
-import { HeroOutbox } from '@/table/firebase/hero-outbox';
 import { getFirebase } from '@/table/firebase/firebase';
 
 export type TableRole = 'player' | 'director' | 'admin';
@@ -120,9 +119,6 @@ export class TableAuth {
 			}
 		}
 		localStorage.removeItem(MEMBER_CACHE_KEY);
-		if (fb.auth.currentUser) {
-			HeroOutbox.clear(fb.auth.currentUser.uid);
-		}
 		await fb.authMod.signOut(fb.auth);
 		try {
 			await fb.fsMod.terminate(fb.db);

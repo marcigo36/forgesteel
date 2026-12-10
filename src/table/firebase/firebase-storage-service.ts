@@ -3,7 +3,6 @@ import { FirebaseHandles, getFirebase } from '@/table/firebase/firebase';
 import { TableAuth, TableUser } from '@/table/table-auth';
 import { DataManager } from '@/contexts/data-context';
 import { Hero } from '@/models/hero';
-import { HeroOutbox } from '@/table/firebase/hero-outbox';
 import { Session } from '@/models/session';
 import { Sourcebook } from '@/models/sourcebook';
 import { StorageService } from '@/services/storage/storage-service';
@@ -50,9 +49,6 @@ interface HeroDoc {
 	tab: string;
 	format: string;
 	data: import('firebase/firestore').Bytes;
-	// The last few writeIDs of the version chain, newest last: tells a later page whether a save it finds
-	// left behind by a closed page was accepted (and since built on) or refused
-	recentWrites?: string[];
 	updatedAt: unknown;
 }
 
@@ -117,12 +113,7 @@ export class FirebaseStorageService implements StorageService {
 	private readonly pinListeners = new Map<string, () => void>();
 	// Pins asked for and not loaded yet; unpin() takes them out, so a quick on-then-off doesn't stick
 	private readonly pinning = new Set<string>();
-	// Heroes whose ID turned out to be another player's hero's (both imported the same file): old → new
-	private readonly rekeyed = new Map<string, { id: string, writeID: string }>();
-	// The version chain of each hero, as last seen (see HeroDoc.recentWrites)
-	private readonly recentWrites = new Map<string, string[]>();
 	private watching = false;
-	private outbox: HeroOutbox | null = null;
 
 	// Where changes from elsewhere are shown. Tests set it; the app uses upstream's DataManager.
 	display: HeroDisplay | null = null;
@@ -154,13 +145,6 @@ export class FirebaseStorageService implements StorageService {
 	}
 
 	/**
-	 * The new ID of a hero that was given one when first saved (the hero page follows it).
-	 */
-	newIDOf(heroID: string): string | null {
-		return this.rekeyed.get(heroID)?.id ?? null;
-	}
-
-	/**
 	 * The owner's name, if the hero is another player's hero that this user has pinned.
 	 */
 	pinnedOwner(heroID: string): string | null {
@@ -170,7 +154,6 @@ export class FirebaseStorageService implements StorageService {
 	async initialize(): Promise<boolean> {
 		this.fb = await getFirebase();
 		this.user = TableAuth.currentUser;
-		this.outbox = new HeroOutbox(this.user.uid, this.tabID);
 		const { fsMod, db } = this.fb;
 		// Not awaited: it's only bookkeeping, and must not hold up loading when offline
 		fsMod.setDoc(
@@ -214,8 +197,6 @@ export class FirebaseStorageService implements StorageService {
 		}
 
 		this.watchHeroes();
-		// Not awaited: it may have to wait for the connection
-		this.checkSavesLeftBehind().catch(err => console.warn('Could not check saves left by a closed page', err));
 		return heroes;
 	}
 
@@ -229,16 +210,6 @@ export class FirebaseStorageService implements StorageService {
 	}
 
 	async putHero(hero: Hero): Promise<Hero> {
-		const moved = this.rekeyed.get(hero.id);
-		if (moved) {
-			// A later save of a hero that was given a new ID: it carries on from the new one. A copy from before
-			// the move counts as based on the first save under the new ID, so a change made since elsewhere
-			// isn't overwritten.
-			hero = { ...withoutVersion(hero), id: moved.id, tableVersion: (hero as VersionedHero).tableVersion ?? moved.writeID } as VersionedHero;
-		} else if (this.isNewHero(hero.id) && await this.idTakenElsewhere(hero.id)) {
-			return this.giveNewID(hero);
-		}
-
 		const version = (hero as VersionedHero).tableVersion;
 		const lineage = this.lineages.get(hero.id);
 		if (version && lineage && !lineage.has(version)) {
@@ -253,7 +224,10 @@ export class FirebaseStorageService implements StorageService {
 			return stored;
 		}
 
-		const writeID = this.writeHero(hero, err => this.onHeroRejected(hero, err));
+		// A first save is refused only if the ID is taken: hero IDs come from hero files, so two players who
+		// import the same file have heroes with the same ID
+		const firstSave = !this.heads.has(hero.id);
+		const writeID = this.writeHero(hero, err => this.onHeroRejected(hero, err, firstSave));
 		const ownLineage = this.lineages.get(hero.id) ?? new Set<string>();
 		ownLineage.add(writeID);
 		this.lineages.set(hero.id, ownLineage);
@@ -356,8 +330,6 @@ export class FirebaseStorageService implements StorageService {
 		// The app shows pinned heroes in a folder of their own; store the hero with its real folder
 		const stored = { ...withoutVersion(hero), folder: pin ? pin.folder : hero.folder };
 		const writeID = Utils.guid();
-		const recent = [ ...(this.recentWrites.get(hero.id) ?? []), writeID ].slice(-50);
-		this.recentWrites.set(hero.id, recent);
 		const data: HeroDoc = {
 			owner: pin ? pin.owner : user.uid,
 			ownerEmail: pin ? pin.ownerEmail : user.email,
@@ -367,7 +339,6 @@ export class FirebaseStorageService implements StorageService {
 			baseWriteID: this.heads.get(hero.id) ?? null,
 			editedBy: user.uid,
 			editedByName: user.name,
-			recentWrites: recent,
 			tab: this.tabID,
 			format: BLOB_FORMAT,
 			data: fsMod.Bytes.fromUint8Array(BlobCodec.encode(stored)),
@@ -375,14 +346,9 @@ export class FirebaseStorageService implements StorageService {
 		};
 		this.heads.set(hero.id, writeID);
 		this.pending.set(hero.id, (this.pending.get(hero.id) ?? 0) + 1);
-		this.outbox?.add(hero.id, { writeID: writeID, baseWriteID: data.baseWriteID, hero: withoutVersion(hero) });
 		// merge keeps fields this code doesn't own
 		fsMod.setDoc(fsMod.doc(db, 'heroes', hero.id), data, { merge: true })
-			.then(() => {
-				this.outbox?.remove(hero.id, writeID);
-				this.settled(hero.id);
-			}, err => {
-				this.outbox?.remove(hero.id, writeID);
+			.then(() => this.settled(hero.id), err => {
 				onRejected(err);
 				this.settled(hero.id);
 			});
@@ -402,7 +368,7 @@ export class FirebaseStorageService implements StorageService {
 		}
 	}
 
-	private onHeroRejected(hero: Hero, err: unknown) {
+	private onHeroRejected(hero: Hero, err: unknown, firstSave: boolean) {
 		const code = (err as { code?: string }).code;
 		if (code !== 'permission-denied') {
 			TableNotices.saveFailed(hero.name, err);
@@ -413,16 +379,22 @@ export class FirebaseStorageService implements StorageService {
 			TableNotices.saveFailed(hero.name, new Error('You were signed out. Sign in again, then make the change again.'));
 			return;
 		}
-		// Another device or person saved first (or deleted the hero). Keep this tab's version as a new hero.
-		this.saveConflictCopy(hero);
+		// Another device or person saved first (or deleted the hero), or, for a first save, someone else's
+		// hero already has this ID. Keep this tab's version as a new hero.
+		this.saveConflictCopy(hero, firstSave ? 'id-taken' : 'clash');
 	}
 
-	private saveConflictCopy(hero: Hero) {
+	private saveConflictCopy(hero: Hero, reason: 'clash' | 'id-taken' = 'clash') {
 		let copy = this.conflictCopies.get(hero.id);
 		if (!copy) {
-			copy = { ...Utils.copy(hero), id: Utils.guid(), name: `${hero.name} (conflict copy)` };
+			const name = reason === 'clash' ? `${hero.name} (conflict copy)` : `${hero.name} (copy)`;
+			copy = { ...Utils.copy(hero), id: Utils.guid(), name: name };
 			this.conflictCopies.set(hero.id, copy);
-			TableNotices.conflictCopySaved(hero.name, copy.name);
+			if (reason === 'clash') {
+				TableNotices.conflictCopySaved(hero.name, copy.name);
+			} else {
+				TableNotices.heroFileAlreadyAtTable(hero.name, copy.name);
+			}
 		}
 		// The copy is this user's own hero, in the original's real folder
 		const pin = this.pinned.get(hero.id);
@@ -436,79 +408,6 @@ export class FirebaseStorageService implements StorageService {
 		const shown: VersionedHero = { ...version, tableVersion: writeID };
 		this.latest.set(copy.id, shown);
 		this.app?.showStoredHero(shown);
-	}
-
-	private isNewHero(id: string): boolean {
-		return !this.heads.has(id) && !this.lineages.has(id) && !this.latest.has(id);
-	}
-
-	/**
-	 * Hero IDs come with the hero: two players who import the same hero file both have a hero with the
-	 * same ID. Before the first save, check that no one else's hero already uses it.
-	 */
-	private async idTakenElsewhere(id: string): Promise<boolean> {
-		const { fsMod, db } = this.handles;
-		const check = fsMod.getDocFromServer(fsMod.doc(db, 'heroes', id))
-			.then(snap => snap.exists() && (snap.data() as HeroDoc).owner !== this.uid)
-			// Players may not read others' heroes, but may see that an ID is free: refused means taken
-			.catch(err => (err as { code?: string }).code === 'permission-denied');
-		// Offline or slow: go ahead; if the ID is taken after all, the save is refused and kept as a copy
-		const wait = new Promise<boolean>(resolve => setTimeout(() => resolve(false), 3000));
-		return Promise.race([ check, wait ]);
-	}
-
-	private giveNewID(hero: Hero): Hero {
-		const newID = Utils.guid();
-		const moved: Hero = { ...withoutVersion(hero), id: newID };
-		const writeID = this.writeHero(moved, err => this.onHeroRejected(moved, err));
-		this.rekeyed.set(hero.id, { id: newID, writeID: writeID });
-		this.lineages.set(newID, new Set([ writeID ]));
-		const saved: VersionedHero = { ...moved, tableVersion: writeID };
-		this.latest.set(newID, saved);
-		this.app?.forgetHero(hero);
-		this.app?.showStoredHero(saved);
-		return saved;
-	}
-
-	/**
-	 * Saves made in a page that closed before the server answered (offline at the table, say). Firestore
-	 * sends them when it can; any it refused because the hero changed elsewhere are kept as conflict copies.
-	 */
-	private async checkSavesLeftBehind() {
-		const left = await this.outbox?.leftBehind() ?? [];
-		if (left.length === 0) {
-			return;
-		}
-		const { fsMod, db } = this.handles;
-		// Resolves once the server has answered every save Firestore kept from the closed page
-		await fsMod.waitForPendingWrites(db);
-		for (const [ id, save ] of left) {
-			let stored: HeroDoc | null;
-			try {
-				const snap = await fsMod.getDocFromServer(fsMod.doc(db, 'heroes', id));
-				stored = snap.exists() ? snap.data() as HeroDoc : null;
-			} catch (err) {
-				if ((err as { code?: string }).code !== 'permission-denied') {
-					// Offline again: try next time the app starts
-					continue;
-				}
-				// Someone else's hero has this ID (a file both imported): this save can't have gone through
-				stored = { owner: '', writeID: '' } as HeroDoc;
-			}
-			this.outbox?.remove(id, save.writeID);
-			const accepted = stored?.writeID === save.writeID || !!stored?.recentWrites?.includes(save.writeID);
-			if (accepted || stored?.tab === this.tabID || this.conflictCopies.has(id)) {
-				// Accepted (and maybe built on since); or this page has saved the hero since, and dealt with any clash
-				continue;
-			}
-			if (!stored && save.baseWriteID === null) {
-				// A new hero that never reached the server: save it now
-				const saved = await this.putHero(save.hero);
-				this.app?.showStoredHero(saved);
-				continue;
-			}
-			this.saveConflictCopy(save.hero);
-		}
 	}
 
 	/**
@@ -528,7 +427,6 @@ export class FirebaseStorageService implements StorageService {
 				pin.folder = hero.folder;
 				hero.folder = `Pinned: ${doc.ownerName}`;
 			}
-			this.recentWrites.set(id, doc.recentWrites ?? [ doc.writeID ]);
 			this.heads.set(id, doc.writeID);
 			this.lineages.set(id, new Set([ doc.writeID ]));
 			this.latest.set(id, hero);
@@ -541,7 +439,6 @@ export class FirebaseStorageService implements StorageService {
 
 	private forget(id: string) {
 		this.heads.delete(id);
-		this.recentWrites.delete(id);
 		this.lineages.delete(id);
 		this.latest.delete(id);
 		this.incoming.delete(id);

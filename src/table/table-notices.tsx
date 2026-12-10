@@ -40,6 +40,16 @@ export class TableNotices {
 		});
 	};
 
+	static heroFileAlreadyAtTable = (heroName: string, copyName: string) => {
+		notification.info({
+			key: `table-id-taken-${heroName}`,
+			title: `${heroName} is already at the table`,
+			description: `Someone else has imported this hero file too. Yours was saved as "${copyName}": use that one (the other ${heroName} is theirs, and won't be in your list next time).`,
+			duration: 0,
+			placement: 'top'
+		});
+	};
+
 	// A one-line message at the very top: the change itself is already on screen, and must not be covered
 	static changedBy = (heroName: string, byName: string) => {
 		message.info({ key: `table-changed-by-${heroName}`, content: `${byName} changed ${heroName}`, duration: 3 });

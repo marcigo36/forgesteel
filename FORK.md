@@ -10,7 +10,6 @@ Firestore, so they're on every device. It's published to GitHub Pages from the `
 |---|---|
 | `main` | An exact mirror of upstream. Never commit to it. |
 | `table` | Our build: upstream plus the changes below. GitHub Pages deploys it. |
-| `upstream-sync` | Made by the sync workflow; merged into `table` through a PR. |
 
 ## Where our changes are
 
@@ -38,23 +37,19 @@ still applies at phone widths, since it doesn't depend on Firebase.
 
 ## Taking upstream changes
 
-We take upstream changes when we choose to, not on a schedule. To start one, run the
-**Table - sync with upstream** workflow by hand (Actions tab > Run workflow): it updates `main`, merges it into an
-`upstream-sync` branch, fixes `package-lock.json` conflicts automatically, runs the type check and
-tests, and opens a PR into `table`. On any other conflict it opens an issue instead. To merge by hand:
+We take upstream changes by hand, when we choose to:
 
 ```sh
 git fetch upstream
-git checkout table
-git merge upstream/main
+git checkout main && git merge --ff-only upstream/main
+git checkout table && git merge main
 # lockfile conflict: git checkout --theirs package-lock.json && npm install --package-lock-only
 npm run check
+# then the emulator and browser tests (see Tests), and the merge traps below
+git push origin main table
 ```
 
-GitHub's built-in token may not push changes to workflow files, which upstream sometimes makes. Then the
-workflow opens an issue saying to merge by hand as above. To avoid that, add a `SYNC_TOKEN` repository
-secret: a fine-grained personal access token for this repo with Contents and Workflows set to read and
-write.
+Pushing `table` deploys it; the deploy workflow runs the tests first and doesn't publish if they fail.
 
 ## Setup
 
@@ -79,7 +74,7 @@ write.
 - Settings > Secrets and variables > Actions > **Variables**: `FIREBASE_API_KEY`, `FIREBASE_PROJECT_ID`,
   `FIREBASE_APP_ID` (and optionally `FIREBASE_AUTH_DOMAIN`). These values are public identifiers, not
   secrets; the Firestore rules do the access control.
-- The default branch should be `table`, so visitors and the sync workflow start from our branch.
+- The default branch should be `table`, so visitors land on our branch and README.
 - Disable upstream's `Build and deploy` and `Cleanup container registry` workflows (Actions tab), which
   deploy forgesteel.net and can't run here.
 
@@ -134,15 +129,14 @@ folder, is saved with its real folder and owner, and deleting it only unpins it.
 changed by someone else gets a one-line "<name> changed <hero>" message. Moving a pinned hero to another
 folder only lasts until the next reload: the hero is saved in its owner's folder.
 
-Two more cases the storage service handles:
+Hero IDs come from hero files, so two players who import the same file have heroes with the same ID. The
+second one's first save is refused, and their hero is kept as "<name> (copy)", with a message saying why.
 
-- **Hero IDs come from hero files**, so two players who import the same file have heroes with the same ID.
-  Before a hero's first save the app checks that no one else's hero uses its ID, and if one does, gives
-  it a new ID (the rules let any member see whether an ID is free, but not read someone else's hero).
-- **Saves left behind by a closed page.** Firestore keeps unsent saves across a reload, but if one is
-  refused afterwards, the page that made it is gone. `hero-outbox.ts` notes each unsent save in the
-  browser; the next page checks them against the server and keeps refused ones as conflict copies.
-  Signing out waits for unsent saves, and asks before throwing them away.
+Known gap, accepted to keep this simple: if a player edits offline, the app is closed before it
+reconnects, and meanwhile someone else changes the same hero, the offline edit is lost when the app
+reconnects (Firestore resends it, the rules refuse it, and the page that could have kept it as a copy is
+gone). Nothing on the server is overwritten. Signing out waits for unsent saves, and asks before throwing
+them away.
 
 ## Phone hero sheet
 
