@@ -1,11 +1,11 @@
-# FORK: builds the table branch and publishes it to GitHub Pages.
+# FORK: builds main (our build) and publishes it to GitHub Pages.
 # Firebase settings come from repository variables (Settings > Secrets and variables > Actions > Variables).
 name: Table - deploy to GitHub Pages
 
 on:
   push:
     branches:
-      - table
+      - main
   workflow_dispatch:
 
 permissions:

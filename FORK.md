@@ -2,14 +2,18 @@
 
 This is a fork of [andyaiken/forgesteel](https://github.com/andyaiken/forgesteel) for one gaming table.
 It adds Google sign-in with an allowlist, and keeps each player's heroes, homebrew and session in
-Firestore, so they're on every device. It's published to GitHub Pages from the `table` branch.
+Firestore, so they're on every device. It's published to GitHub Pages from `main`.
 
-## Branches
+## Branch
 
-| Branch | What it is |
-|---|---|
-| `main` | An exact mirror of upstream. Never commit to it. |
-| `table` | Our build: upstream plus the changes below. GitHub Pages deploys it. |
+One branch, `main`: upstream plus the changes below. Pushing it deploys to GitHub Pages. Upstream is
+tracked through the `upstream` remote (`git remote add upstream https://github.com/andyaiken/forgesteel.git`):
+
+- What we changed: `git diff upstream/main...main`
+- A PR for upstream: branch from `upstream/main`, not from `main`
+- Never use GitHub's **Sync fork > Discard commits**: it offers that when a merge conflicts, and it
+  throws away all our changes. Merge by hand as below.
+- Merge upstream in; don't rebase onto it (that rewrites the published history).
 
 ## Where our changes are
 
@@ -41,15 +45,14 @@ We take upstream changes by hand, when we choose to:
 
 ```sh
 git fetch upstream
-git checkout main && git merge --ff-only upstream/main
-git checkout table && git merge main
+git checkout main && git merge upstream/main
 # lockfile conflict: git checkout --theirs package-lock.json && npm install --package-lock-only
 npm run check
 # then the emulator and browser tests (see Tests), and the merge traps below
-git push origin main table
+git push origin main
 ```
 
-Pushing `table` deploys it; the deploy workflow runs the tests first and doesn't publish if they fail.
+Pushing `main` deploys it; the deploy workflow runs the tests first and doesn't publish if they fail.
 
 ## Setup
 
@@ -74,7 +77,7 @@ Pushing `table` deploys it; the deploy workflow runs the tests first and doesn't
 - Settings > Secrets and variables > Actions > **Variables**: `FIREBASE_API_KEY`, `FIREBASE_PROJECT_ID`,
   `FIREBASE_APP_ID` (and optionally `FIREBASE_AUTH_DOMAIN`). These values are public identifiers, not
   secrets; the Firestore rules do the access control.
-- The default branch should be `table`, so visitors land on our branch and README.
+- The default branch stays `main`.
 - Disable upstream's `Build and deploy` and `Cleanup container registry` workflows (Actions tab), which
   deploy forgesteel.net and can't run here.
 
