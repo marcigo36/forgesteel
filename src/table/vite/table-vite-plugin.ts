@@ -21,8 +21,14 @@ export const tableVitePlugin = (): Plugin => {
 				if (!isTableBuild) {
 					return html;
 				}
-				return html
+				const stripped = html
 					.replace(/<!-- Google tag \(gtag\.js\) -->\s*<script[^>]*googletagmanager[^>]*><\/script>\s*<script>[\s\S]*?gtag\('config'[^<]*<\/script>/, '');
+				// If upstream reworded its tag, the pattern above no longer matches: stop the build rather
+				// than quietly ship analytics in the table build
+				if (/googletagmanager|gtag\(/.test(stripped)) {
+					throw new Error('table-vite-plugin: upstream\'s analytics tag in index.html changed; update the pattern that removes it');
+				}
+				return stripped;
 			}
 		}
 	};

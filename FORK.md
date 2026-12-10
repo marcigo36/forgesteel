@@ -114,6 +114,33 @@ an always-visible vitals strip (stamina, recoveries, heroic resource, surges, co
 Actions, Hero, Features and Retinue. It takes the same props as upstream's `HeroViewPage`, so every tap
 opens upstream's own windows (ability card and rolls, Vitals, Resources, Inventory, ...) and reuses
 upstream panels and logic for features, retinue, background and every number. The menu's "Full sheet"
-switches the phone back to upstream's page (remembered per device). Its styles only use upstream's
-theme variables and the class names of upstream components we embed: after a merge, check the hero
-sheet on a 375px-wide screen.
+switches the phone back to upstream's page (remembered per device).
+
+## Merge traps
+
+Most upstream changes that affect us fail loudly: a conflict on a `FORK:` line, or a type error
+(`FirebaseStorageService` implements upstream's `StorageService`; the phone sheet takes
+`HeroViewPage`'s props and imports upstream components, logic and enums by path). Fix those and
+move on. The traps below merge cleanly and pass the type check and tests, but still break something.
+After each upstream sync, go through this list.
+
+### Phone hero sheet (`src/table/play/`)
+
+| Trap | What breaks | How to check |
+|---|---|---|
+| **Class names we style.** Upstream's `.header-text-panel`, `.header-text-content`, `.header-text`, `.stats-row`, `.stats-row-caption`; antd's `.ant-btn`, `.ant-btn-dangerous`, `.ant-tag`, `.ant-tag-warning`, `.ant-tag-error`, `.ant-statistic-title`, `.ant-statistic-content`. | A rename (or an antd major upgrade) silently drops our overrides: section titles grow, the Features header spills sideways, condition tags go pale. | Look at every tab on a 375px-wide screen. `grep -n "\.ant-\|header-text\|stats-row" src/table/play/phone-hero-page.scss` lists them. |
+| **Theme variables.** `--fs-accent`, `--fs-accent-wash`, `--fs-canvas`, `--fs-card-outline`, `--fs-chrome`, `--fs-chrome-edge`, `--fs-chrome-text`, `--fs-control-surface`, `--fs-shadow-raised`, `--fs-surface-raised`, `--fs-surface-sunken`, `--fs-text-muted`, `--fs-text-strong`, and `html[data-theme]`. | A renamed variable resolves to nothing: transparent cards, missing bars, unreadable dark mode. | Check light and dark theme. `git diff <old>..<new> -- src/style/tokens.scss` for removed names. |
+| **Logic we copied instead of calling.** `getCost` in `phone-abilities.tsx` repeats the cost modifiers of upstream's ability card; `useAbilityGroups` decides which abilities show (standard abilities per `options.shownStandardAbilities`, free strikes via `HeroLogic.applyAbilityCustomization` and `AbilityData.freeStrikeMelee/Ranged`). | If upstream changes how costs or standard abilities work, the phone list disagrees with the desktop sheet. | Open the same hero on desktop and phone; compare the ability list and costs. Check upstream's diff of `ability-panel` and `hero-view` for cost or ability-list changes. |
+| **New things on upstream's hero sheet.** A new tab, panel or hero data on `HeroViewPage`. | It appears on desktop and tablets but not on our phone sheet. | Skim upstream's diff of `src/components/pages/heroes/hero-view/`. |
+| **New hero windows.** Our ⋯ menu lists `HeroModalType` values by hand (`phone-menu.tsx`). | A new upstream window isn't reachable from the phone menu. | Compare `src/enums/hero-modal-type.ts` with the list in `phone-menu.tsx`. |
+| **App bars.** Upstream pages draw their own top and bottom bars, so our phone page has none by not rendering upstream's page. The "Full sheet" return button sits 72px up, above upstream's bottom bar. | If upstream moves the bars into a shared layout, phones get two sets of bars; if the bottom bar changes height, the return button overlaps it. | Open a hero on a phone, and the Full sheet from its menu. |
+| **Upstream goes mobile.** Upstream switches to its compact layout below 1000px (`data-loader.tsx`); ours takes over at 600px. | If upstream ships its own phone layout, we may no longer need ours. | Read upstream's release notes; if theirs is good enough, remove the `app-routes.tsx` hook and `src/table/play/`. |
+
+### Sign-in and storage
+
+| Trap | What breaks | How to check |
+|---|---|---|
+| **Data kept outside `StorageService`.** Only what goes through `StorageService` syncs (heroes, homebrew, session, hidden sourcebooks). Upstream keeps other things in the browser: options, theme, recent heroes, feature flags. | If upstream moves something players care about out of `StorageService` (or adds new data straight to the browser), it stops syncing between devices without any error. | Check upstream's diff of `src/services/storage/` and new `localStorage` / `localforage` use (`git grep -n "localStorage\.\|localforage"`). |
+| **New ways to connect elsewhere.** We hide Patreon and Warehouse by replacing the Connections section in `settings-modal.tsx`, and the "Local" storage tag in the footer with `.table-build .data-loader .load-states .ant-tag` (`table-gate.scss`). | A new connection setting somewhere else, or a renamed footer class, shows up in our build and confuses players. | Look at Settings and the footer after a merge. |
+| **Upstream's analytics tag.** `table-vite-plugin.ts` removes it from `index.html` by pattern. | Not silent: if upstream rewords the tag, the build stops with an error naming the plugin. Update the pattern. | - |
+| **Upstream's own deploy workflows** (`digitalocean.yml`, `do-registry-cleanup.yml`). | A new upstream workflow would run in our fork and fail (it has none of upstream's secrets). | Check `.github/workflows/` for new files after a merge; disable them in the repo's Actions settings. |
