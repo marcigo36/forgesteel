@@ -27,7 +27,13 @@ export const getFirebase = (): Promise<FirebaseHandles> => {
 			const db = fsMod.initializeFirestore(app, {
 				localCache: fsMod.persistentLocalCache({ tabManager: fsMod.persistentMultipleTabManager() })
 			});
-			return { auth: authMod.getAuth(app), db: db, authMod: authMod, fsMod: fsMod };
+			const auth = authMod.getAuth(app);
+			// Browser tests run the app against the local Firebase emulators (never set in a real build)
+			if (import.meta.env.VITE_FIREBASE_EMULATORS === 'true') {
+				authMod.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+				fsMod.connectFirestoreEmulator(db, '127.0.0.1', 8080);
+			}
+			return { auth: auth, db: db, authMod: authMod, fsMod: fsMod };
 		})();
 	}
 	return handles;

@@ -1,3 +1,5 @@
+import { FirebaseStorageService } from '@/table/firebase/firebase-storage-service';
+import { TableConfig } from '@/table/table-config';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useState } from 'react';
 
@@ -20,4 +22,11 @@ export const useFullSheet = (): [ boolean, (value: boolean) => void ] => {
 			setValue(next);
 		}
 	];
+};
+
+/**
+ * The owner's name, if this is another player's hero that the signed-in director has pinned.
+ */
+export const getPinnedOwner = (heroID: string): string | null => {
+	return TableConfig.enabled ? FirebaseStorageService.instance().pinnedOwner(heroID) : null;
 };

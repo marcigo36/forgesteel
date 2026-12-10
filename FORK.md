@@ -27,6 +27,7 @@ Changes to upstream's own files are kept to a few lines, each marked `FORK:`
 | `src/components/modals/settings/settings-modal.tsx` | The Connections section (Patreon / Warehouse) becomes an Account section with sign-out. |
 | `vite.config.ts` | `base` from `FORGESTEEL_BASE`; manifest and service worker paths made relative so the app works under `/forgesteel/`; adds `tableVitePlugin` (removes upstream's analytics tag from our build). |
 | `src/components/main/app-routes.tsx` | The hero view route loads `TableHeroViewPage`, which shows our phone hero sheet at 600px and narrower and upstream's `HeroViewPage` otherwise. |
+| `src/contexts/data-context.tsx` | `DataManager.current`, plus `showStoredHero` and `forgetHero`: lets the storage service show heroes changed elsewhere (another device, the director) and pinned or unpinned heroes, without saving them again. |
 | `package.json`, `package-lock.json` | Adds the `firebase` dependency. |
 | `.gitignore` | Ignores the Firebase emulator logs. |
 
@@ -62,7 +63,9 @@ built-in token change workflows); when that happens, merge by hand as above.
    `npx firebase-tools deploy --only firestore:rules --project <project-id>`
    (or paste `src/table/firebase/firestore.rules` into the console's Rules tab).
 6. Add members with `scripts/table/members.sh add someone@gmail.com player` (roles: `player`,
-   `director`, `admin`; also `list` and `remove`). It uses the Firebase CLI login. In the console this is
+   `director`, `admin`; also `list` and `remove`). Players see and change only their own heroes.
+   Directors (the DM) and admins see and change everyone's, and can pin other players' heroes to their
+   own hero list (Settings → Account → Pinned heroes). It uses the Firebase CLI login. In the console this is
    a `members` collection with one document per player: ID = lower-case Gmail address, string field `role`.
 
 ### GitHub
@@ -97,6 +100,15 @@ npx firebase-tools emulators:exec --only firestore,auth --project demo-table "np
 
 The deploy workflow runs the full suite this way before publishing.
 
+`scripts/table/browser-test.mjs` runs the real app in table mode, in Chrome, against the emulators: a
+player on a phone and a director, signed in through the auth emulator, save, pin, see each other's changes
+live, and unpin. It's the only test that runs the table build in a browser, so run it after an upstream
+merge (needs Java 21 and Chrome):
+
+```sh
+npx firebase-tools emulators:exec --only firestore,auth --project demo-table "node scripts/table/browser-test.mjs /tmp/shots"
+```
+
 ## Storage model
 
 See the comment at the top of `src/table/firebase/firebase-storage-service.ts`. In short: heroes are
@@ -105,6 +117,16 @@ based on, and the rules only accept it if that is the stored one, so an out-of-d
 of edits queued offline) can never overwrite a newer edit. A
 refused save is kept as a "<name> (conflict copy)" hero. Writes don't wait for the server, so the app
 keeps working offline and syncs when the connection returns.
+
+Changes made elsewhere show up at once, through the `data-context.tsx` hook. Every hero object the app
+holds carries the version it came from (`tableVersion`, never stored), and a save names that version: an
+edit made on a copy from before someone else's change (the hero builder keeps its own copy) becomes a
+conflict copy instead of undoing that change.
+
+Directors and admins: the rules let them read and save every hero (never change its owner, never delete
+someone else's). Their pins are `users/{uid}/state/pins`; a pinned hero shows in a "Pinned: <owner>"
+folder, is saved with its real folder and owner, and deleting it only unpins it. A player whose hero was
+changed by someone else gets a one-line "<name> changed <hero>" message.
 
 ## Phone hero sheet
 
@@ -142,7 +164,9 @@ After each upstream sync, go through this list.
 |---|---|---|
 | **Data kept outside `StorageService`.** Only what goes through `StorageService` syncs (heroes, homebrew, session, hidden sourcebooks). Upstream keeps other things in the browser: options, theme, recent heroes, feature flags. | If upstream moves something players care about out of `StorageService` (or adds new data straight to the browser), it stops syncing between devices without any error. | Check upstream's diff of `src/services/storage/` and new `localStorage` / `localforage` use (`git grep -n "localStorage\.\|localforage"`). |
 | **New ways to connect elsewhere.** We hide Patreon and Warehouse by replacing the Connections section in `settings-modal.tsx`, and the "Local" storage tag in the footer with `.table-build .data-loader .load-states .ant-tag` (`table-gate.scss`). | A new connection setting somewhere else, or a renamed footer class, shows up in our build and confuses players. | Look at Settings and the footer after a merge. |
-| **Upstream's analytics tag.** `table-vite-plugin.ts` removes it from `index.html` by pattern. | Not silent: if upstream rewords the tag, the build stops with an error naming the plugin. Update the pattern. | - |
+| **Upstream's analytics tag.** `table-vite-plugin.ts` removes it from `index.html` by pattern, and puts a do-nothing `gtag` in its place, because upstream calls `gtag` directly (on every hero save). | Not silent: if upstream rewords the tag, the build stops with an error naming the plugin. Update the pattern. If upstream starts calling another analytics function the same way, saves in the table build throw: the browser test catches that. | Run `scripts/table/browser-test.mjs`. |
+| **How upstream changes heroes in memory.** Live updates go through `DataManager` (`showStoredHero`, `forgetHero`) and the heroes reducer. | If upstream renames `DataManager` or replaces its reducer, the hook needs moving; the type check flags a removed class or method. If upstream keeps more hero copies of its own (like the builder's), edits on them may need the same version check. | Type check; the browser test (live updates both ways). |
+| **Notices outside the app's tree.** `table-notices.tsx` sets antd's `ConfigProvider.config({ holderRender })` to upstream's `AppTheme`, so our notices follow light and dark theme. | If upstream renames `AppTheme`, the type check flags it. If upstream sets `ConfigProvider.config` itself, the two settings overwrite each other. | `git grep -n "ConfigProvider.config"`. |
 | **Upstream's own deploy workflows** (`digitalocean.yml`, `do-registry-cleanup.yml`). | A new upstream workflow would run in our fork and fail (it has none of upstream's secrets). | Check `.github/workflows/` for new files after a merge; disable them in the repo's Actions settings. |
 
 ## Plan: offering the phone sheet upstream (later)

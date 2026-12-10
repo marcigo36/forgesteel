@@ -1,6 +1,7 @@
 import { BLOB_FORMAT, BlobCodec } from '@/table/firebase/blob-codec';
 import { FirebaseHandles, getFirebase } from '@/table/firebase/firebase';
 import { TableAuth, TableUser } from '@/table/table-auth';
+import { DataManager } from '@/contexts/data-context';
 import { Hero } from '@/models/hero';
 import { Session } from '@/models/session';
 import { Sourcebook } from '@/models/sourcebook';
@@ -12,11 +13,12 @@ import { Utils } from '@/utils/utils';
  * Firestore layout
  *
  *   members/{email}                          { role }                   - the allowlist, edited in the console
- *   heroes/{heroID}                          { owner, writeID, data, ... } - top level, so they can be shared later
+ *   heroes/{heroID}                          { owner, writeID, data, ... } - top level, so directors can reach them
  *   users/{uid}                              { email, name, lastSeen }
  *   users/{uid}/sourcebooks/{sourcebookID}   { data }
  *   users/{uid}/state/session                { data }
  *   users/{uid}/state/hidden-sourcebooks     { ids }
+ *   users/{uid}/state/pins                   { ids }                    - other players' heroes a director has pinned
  *
  * Heroes are the data that gets edited on several devices, so their saves form a chain: every save gets a
  * new random writeID, and names the writeID of the version it was based on (baseWriteID). The security
@@ -24,6 +26,15 @@ import { Utils } from '@/utils/utils';
  * copy can never overwrite a newer edit; that also holds for a whole series of edits queued while offline,
  * because none of them can link onto a version they never saw. When the server refuses a save, the
  * refused version is kept as a separate "conflict copy" hero, so nothing is lost silently.
+ *
+ * Changes made elsewhere (another device, or a director editing a player's hero) are shown at once,
+ * through upstream's DataManager (a small FORK hook). Every hero object handed to the app carries the
+ * version it came from (tableVersion). A save names that version, so an edit made on a copy from before
+ * such a change (say, in the hero builder, which keeps its own copy) is recognised and kept as a conflict
+ * copy, instead of overwriting the change it never saw.
+ *
+ * Directors and admins can read and save every hero, and pin other players' heroes to their own list.
+ * A pinned hero keeps its owner, and is shown in a "Pinned: <owner>" folder; deleting it only unpins it.
  */
 
 interface HeroDoc {
@@ -33,10 +44,43 @@ interface HeroDoc {
 	name: string;
 	writeID: string;
 	baseWriteID: string | null;
+	editedBy?: string;
+	editedByName?: string;
 	tab: string;
 	format: string;
 	data: import('firebase/firestore').Bytes;
 	updatedAt: unknown;
+}
+
+// A hero as the app holds it: with the version (writeID) it was loaded or saved as. Never stored.
+type VersionedHero = Hero & { tableVersion?: string };
+
+const withoutVersion = (hero: Hero): Hero => {
+	const copy = Utils.copy(hero) as VersionedHero;
+	delete copy.tableVersion;
+	return copy;
+};
+
+// How the app is told about heroes that changed in storage: upstream's DataManager, through the FORK hook
+export interface HeroDisplay {
+	showStoredHero(hero: Hero): void;
+	forgetHero(hero: Hero): void;
+}
+
+interface PinnedHero {
+	owner: string;
+	ownerEmail: string;
+	ownerName: string;
+	// The hero's own folder; the app shows it in a "Pinned: <owner>" folder instead
+	folder: string;
+}
+
+export interface TableHeroSummary {
+	id: string;
+	name: string;
+	ownerName: string;
+	ownerEmail: string;
+	pinned: boolean;
 }
 
 export class FirebaseStorageService implements StorageService {
@@ -50,15 +94,27 @@ export class FirebaseStorageService implements StorageService {
 		return FirebaseStorageService.singleton;
 	}
 
-	// Identifies this tab's own writes when they come back through the listener
+	// Identifies this tab's own writes when they come back through the listeners
 	private readonly tabID = Utils.guid();
-	// The latest writeID of each hero this tab has loaded or written: the base of its next save
-	private readonly lastWriteIDs = new Map<string, string>();
-	// Heroes another device has changed since this tab loaded them
-	private readonly stale = new Set<string>();
+	// The latest stored writeID of each hero this tab knows: the base of its next save
+	private readonly heads = new Map<string, string>();
+	// The versions a save may be based on: the one shown last, and this tab's own saves since
+	private readonly lineages = new Map<string, Set<string>>();
+	// The latest version of each hero, as shown in the app
+	private readonly latest = new Map<string, Hero>();
+	// Saves sent and not yet confirmed or refused, per hero
+	private readonly pending = new Map<string, number>();
+	// Changes from elsewhere that arrived while this tab had a save in flight (null: deleted)
+	private readonly incoming = new Map<string, HeroDoc | null>();
 	// For each hero whose save was refused: the conflict copy that holds this tab's version
 	private readonly conflictCopies = new Map<string, Hero>();
+	// Other players' heroes this user has pinned
+	private readonly pinned = new Map<string, PinnedHero>();
+	private readonly pinListeners = new Map<string, () => void>();
 	private watching = false;
+
+	// Where changes from elsewhere are shown. Tests set it; the app uses upstream's DataManager.
+	display: HeroDisplay | null = null;
 
 	private fb: FirebaseHandles | null = null;
 	private user: TableUser | null = null;
@@ -72,6 +128,25 @@ export class FirebaseStorageService implements StorageService {
 
 	private get uid(): string {
 		return TableAuth.currentUser.uid;
+	}
+
+	private get app(): HeroDisplay | null {
+		return this.display ?? DataManager.current;
+	}
+
+	/**
+	 * Directors and admins see every hero, can save any of them, and can pin them.
+	 */
+	get isDirector(): boolean {
+		const role = (this.user ?? TableAuth.currentUser).role;
+		return role === 'director' || role === 'admin';
+	}
+
+	/**
+	 * The owner's name, if the hero is another player's hero that this user has pinned.
+	 */
+	pinnedOwner(heroID: string): string | null {
+		return this.pinned.get(heroID)?.ownerName ?? null;
 	}
 
 	async initialize(): Promise<boolean> {
@@ -93,9 +168,32 @@ export class FirebaseStorageService implements StorageService {
 		const { fsMod, db } = this.handles;
 		const q = fsMod.query(fsMod.collection(db, 'heroes'), fsMod.where('owner', '==', this.uid));
 		const snap = await fsMod.getDocs(q);
-		const heroes = snap.docs
-			.map(d => this.readHeroDoc(d.id, d.data() as HeroDoc))
-			.filter(h => !!h);
+		const heroes: Hero[] = [];
+		snap.docs.forEach(d => {
+			const hero = this.adopt(d.id, d.data() as HeroDoc);
+			if (hero) {
+				heroes.push(hero);
+			}
+		});
+
+		if (this.isDirector) {
+			for (const id of await this.getPinIDs()) {
+				const doc = await fsMod.getDoc(fsMod.doc(db, 'heroes', id));
+				const data = doc.exists() ? doc.data() as HeroDoc : null;
+				if (data && data.owner !== this.uid) {
+					this.pinned.set(id, { owner: data.owner, ownerEmail: data.ownerEmail, ownerName: data.ownerName, folder: '' });
+					const hero = this.adopt(id, data);
+					if (hero) {
+						heroes.push(hero);
+						this.watchPinned(id);
+					}
+				} else {
+					// Deleted by its owner since it was pinned
+					this.savePins(fsMod.arrayRemove(id));
+				}
+			}
+		}
+
 		this.watchHeroes();
 		return heroes;
 	}
@@ -106,60 +204,151 @@ export class FirebaseStorageService implements StorageService {
 		if (!snap.exists()) {
 			return null;
 		}
-		return this.readHeroDoc(id, snap.data() as HeroDoc);
+		return this.adopt(id, snap.data() as HeroDoc);
 	}
 
 	async putHero(hero: Hero): Promise<Hero> {
-		// A hero whose save was already refused keeps saving into its conflict copy
-		const copy = this.conflictCopies.get(hero.id);
-		if (copy) {
-			this.writeHero({ ...Utils.copy(hero), id: copy.id, name: copy.name }, e => TableNotices.saveFailed(copy.name, e));
-			return hero;
+		const version = (hero as VersionedHero).tableVersion;
+		const lineage = this.lineages.get(hero.id);
+		if (version && lineage && !lineage.has(version)) {
+			// This edit was made on a version from before a change that came from elsewhere: saving it would
+			// silently undo that change. Keep it as a copy, and keep showing the stored version.
+			this.saveConflictCopy(hero);
+			const stored = this.latest.get(hero.id);
+			if (!stored) {
+				// Deleted elsewhere: there's no stored version to go back to
+				throw new Error(`${hero.name} was deleted on another device. Your changes were kept as "${hero.name} (conflict copy)".`);
+			}
+			return stored;
 		}
 
-		if (this.stale.has(hero.id)) {
-			TableNotices.changedElsewhere(hero.name);
-			throw new Error(`${hero.name} was changed on another device. Reload to get the latest version; this change was not saved.`);
-		}
-
-		this.writeHero(hero, err => this.onHeroRejected(hero, err));
-		return hero;
+		const writeID = this.writeHero(hero, err => this.onHeroRejected(hero, err));
+		const ownLineage = this.lineages.get(hero.id) ?? new Set<string>();
+		ownLineage.add(writeID);
+		this.lineages.set(hero.id, ownLineage);
+		const saved: VersionedHero = { ...hero, tableVersion: writeID };
+		this.latest.set(hero.id, saved);
+		return saved;
 	}
 
 	async deleteHero(id: string): Promise<void> {
+		if (this.pinned.has(id)) {
+			// Someone else's hero: only take it off this user's list
+			this.unpin(id);
+			return;
+		}
+
 		const { fsMod, db } = this.handles;
-		this.lastWriteIDs.delete(id);
-		this.stale.delete(id);
-		this.conflictCopies.delete(id);
+		this.forget(id);
 		// Not awaited, so deleting works offline; the delete is sent when the connection comes back
 		fsMod.deleteDoc(fsMod.doc(db, 'heroes', id))
 			.catch(err => TableNotices.saveFailed('the deletion', err));
 	}
 
 	/**
-	 * Writes the hero without waiting for the server: Firestore applies it to the local cache at once and
-	 * sends it when it can. Waiting would freeze the app whenever the connection drops.
+	 * Every hero at the table except this user's own, for a director to choose which to pin.
 	 */
-	private writeHero(hero: Hero, onRejected: (err: unknown) => void) {
+	async listTableHeroes(): Promise<TableHeroSummary[]> {
+		const { fsMod, db } = this.handles;
+		const snap = await fsMod.getDocs(fsMod.collection(db, 'heroes'));
+		return snap.docs
+			.map(d => ({ id: d.id, doc: d.data() as HeroDoc }))
+			.filter(x => x.doc.owner !== this.uid)
+			.map(x => ({ id: x.id, name: x.doc.name, ownerName: x.doc.ownerName, ownerEmail: x.doc.ownerEmail, pinned: this.pinned.has(x.id) }))
+			.sort((a, b) => a.ownerName.localeCompare(b.ownerName) || a.name.localeCompare(b.name));
+	}
+
+	async pin(id: string): Promise<void> {
+		if (this.pinned.has(id)) {
+			return;
+		}
+		const { fsMod, db } = this.handles;
+		const snap = await fsMod.getDoc(fsMod.doc(db, 'heroes', id));
+		if (!snap.exists()) {
+			return;
+		}
+		const data = snap.data() as HeroDoc;
+		this.pinned.set(id, { owner: data.owner, ownerEmail: data.ownerEmail, ownerName: data.ownerName, folder: '' });
+		const hero = this.adopt(id, data);
+		this.savePins(fsMod.arrayUnion(id));
+		this.watchPinned(id);
+		if (hero) {
+			this.app?.showStoredHero(hero);
+		}
+	}
+
+	unpin(id: string) {
+		const { fsMod } = this.handles;
+		const hero = this.latest.get(id);
+		this.pinListeners.get(id)?.();
+		this.pinListeners.delete(id);
+		this.pinned.delete(id);
+		this.forget(id);
+		this.savePins(fsMod.arrayRemove(id));
+		if (hero) {
+			this.app?.forgetHero(hero);
+		}
+	}
+
+	private async getPinIDs(): Promise<string[]> {
+		const { fsMod, db } = this.handles;
+		const snap = await fsMod.getDoc(fsMod.doc(db, 'users', this.uid, 'state', 'pins'));
+		return snap.exists() ? (snap.data().ids as string[] ?? []) : [];
+	}
+
+	private savePins(change: import('firebase/firestore').FieldValue) {
+		const { fsMod, db } = this.handles;
+		fsMod.setDoc(fsMod.doc(db, 'users', this.uid, 'state', 'pins'), { ids: change, updatedAt: fsMod.serverTimestamp() }, { merge: true })
+			.catch(err => TableNotices.saveFailed('your pinned heroes', err));
+	}
+
+	/**
+	 * Writes the hero without waiting for the server: Firestore applies it to the local cache at once and
+	 * sends it when it can. Waiting would freeze the app whenever the connection drops. Returns the new writeID.
+	 */
+	private writeHero(hero: Hero, onRejected: (err: unknown) => void): string {
 		const { fsMod, db } = this.handles;
 		const user = this.user ?? TableAuth.currentUser;
+		const pin = this.pinned.get(hero.id);
+		// The app shows pinned heroes in a folder of their own; store the hero with its real folder
+		const stored = { ...withoutVersion(hero), folder: pin ? pin.folder : hero.folder };
 		const writeID = Utils.guid();
 		const data: HeroDoc = {
-			owner: user.uid,
-			ownerEmail: user.email,
-			ownerName: user.name,
+			owner: pin ? pin.owner : user.uid,
+			ownerEmail: pin ? pin.ownerEmail : user.email,
+			ownerName: pin ? pin.ownerName : user.name,
 			name: hero.name,
 			writeID: writeID,
-			baseWriteID: this.lastWriteIDs.get(hero.id) ?? null,
+			baseWriteID: this.heads.get(hero.id) ?? null,
+			editedBy: user.uid,
+			editedByName: user.name,
 			tab: this.tabID,
 			format: BLOB_FORMAT,
-			data: fsMod.Bytes.fromUint8Array(BlobCodec.encode(hero)),
+			data: fsMod.Bytes.fromUint8Array(BlobCodec.encode(stored)),
 			updatedAt: fsMod.serverTimestamp()
 		};
-		this.lastWriteIDs.set(hero.id, writeID);
-		// merge keeps fields this code doesn't own, such as the sharing settings to come
+		this.heads.set(hero.id, writeID);
+		this.pending.set(hero.id, (this.pending.get(hero.id) ?? 0) + 1);
+		// merge keeps fields this code doesn't own
 		fsMod.setDoc(fsMod.doc(db, 'heroes', hero.id), data, { merge: true })
-			.catch(onRejected);
+			.then(() => this.settled(hero.id), err => {
+				onRejected(err);
+				this.settled(hero.id);
+			});
+		return writeID;
+	}
+
+	private settled(id: string) {
+		const left = (this.pending.get(id) ?? 1) - 1;
+		if (left > 0) {
+			this.pending.set(id, left);
+			return;
+		}
+		this.pending.delete(id);
+		// A change from elsewhere that arrived while this save was in flight can be shown now
+		if (this.incoming.has(id)) {
+			this.showIncoming(id);
+		}
 	}
 
 	private onHeroRejected(hero: Hero, err: unknown) {
@@ -168,24 +357,45 @@ export class FirebaseStorageService implements StorageService {
 			TableNotices.saveFailed(hero.name, err);
 			return;
 		}
+		// Another device or person saved first (or deleted the hero). Keep this tab's version as a new hero.
+		this.saveConflictCopy(hero);
+	}
 
-		// Another device saved first (or deleted the hero). Keep this tab's version as a new hero.
-		this.stale.add(hero.id);
+	private saveConflictCopy(hero: Hero) {
 		let copy = this.conflictCopies.get(hero.id);
 		if (!copy) {
 			copy = { ...Utils.copy(hero), id: Utils.guid(), name: `${hero.name} (conflict copy)` };
 			this.conflictCopies.set(hero.id, copy);
 			TableNotices.conflictCopySaved(hero.name, copy.name);
 		}
+		// The copy is this user's own hero, in the original's real folder
+		const pin = this.pinned.get(hero.id);
+		const version: Hero = { ...withoutVersion(hero), id: copy.id, name: copy.name, folder: pin ? pin.folder : hero.folder };
+		const name = copy.name;
 		// Later refusals carry later edits, so the copy always ends up with this tab's latest version
-		this.writeHero({ ...Utils.copy(hero), id: copy.id, name: copy.name }, e => TableNotices.saveFailed(copy.name, e));
+		const writeID = this.writeHero(version, e => TableNotices.saveFailed(name, e));
+		this.lineages.set(copy.id, new Set([ writeID ]));
+		const shown: VersionedHero = { ...version, tableVersion: writeID };
+		this.latest.set(copy.id, shown);
+		this.app?.showStoredHero(shown);
 	}
 
-	private readHeroDoc(id: string, doc: HeroDoc): Hero | null {
+	/**
+	 * Takes in a hero as stored: from now on, saves are based on this version.
+	 */
+	private adopt(id: string, doc: HeroDoc): Hero | null {
 		try {
-			const hero = BlobCodec.decode<Hero>(doc.data.toUint8Array());
+			const hero = BlobCodec.decode<VersionedHero>(doc.data.toUint8Array());
 			hero.id = id;
-			this.lastWriteIDs.set(id, doc.writeID);
+			hero.tableVersion = doc.writeID;
+			const pin = this.pinned.get(id);
+			if (pin) {
+				pin.folder = hero.folder;
+				hero.folder = `Pinned: ${doc.ownerName}`;
+			}
+			this.heads.set(id, doc.writeID);
+			this.lineages.set(id, new Set([ doc.writeID ]));
+			this.latest.set(id, hero);
 			return hero;
 		} catch (err) {
 			console.error(`Could not read hero ${id}`, err);
@@ -193,9 +403,82 @@ export class FirebaseStorageService implements StorageService {
 		}
 	}
 
+	private forget(id: string) {
+		this.heads.delete(id);
+		this.lineages.delete(id);
+		this.latest.delete(id);
+		this.incoming.delete(id);
+		this.conflictCopies.delete(id);
+	}
+
 	/**
-	 * Listens for changes made to this player's heroes by other devices and tabs, so the player hears
-	 * about them straight away rather than when a save is refused.
+	 * A hero changed (or was deleted: null) somewhere other than this tab.
+	 */
+	private onChangedElsewhere(id: string, doc: HeroDoc | null) {
+		if (doc && (doc.tab === this.tabID || doc.writeID === this.heads.get(id))) {
+			return;
+		}
+		if (!doc && !this.heads.has(id)) {
+			// Already gone here
+			return;
+		}
+		this.incoming.set(id, doc);
+		// With a save of this tab's in flight, that save will be refused (it's based on an older version)
+		// and become a conflict copy; the change is shown once that has happened
+		if (!this.pending.has(id)) {
+			this.showIncoming(id);
+		}
+	}
+
+	private showIncoming(id: string) {
+		const doc = this.incoming.get(id);
+		this.incoming.delete(id);
+		const app = this.app;
+
+		if (doc === undefined) {
+			return;
+		}
+
+		if (doc === null) {
+			const hero = this.latest.get(id);
+			if (this.pinned.has(id)) {
+				this.unpin(id);
+				if (hero) {
+					TableNotices.pinnedHeroDeleted(hero.name);
+				}
+				return;
+			}
+			this.forget(id);
+			// No version is current any more: a save from an old copy (say, an open hero builder) becomes a
+			// conflict copy, rather than quietly bringing the hero back
+			this.lineages.set(id, new Set());
+			if (hero && app) {
+				app.forgetHero(hero);
+			} else if (hero) {
+				TableNotices.changedElsewhere(hero.name);
+			}
+			return;
+		}
+
+		const hero = this.adopt(id, doc);
+		if (!hero) {
+			return;
+		}
+		if (!app) {
+			// Without the app hook, the player has to reload; saves until then become conflict copies
+			TableNotices.changedElsewhere(hero.name);
+			return;
+		}
+		app.showStoredHero(hero);
+		// Tell players when someone else (the director) changed their hero
+		const user = this.user ?? TableAuth.currentUser;
+		if (doc.owner === user.uid && doc.editedBy && doc.editedBy !== user.uid) {
+			TableNotices.changedBy(hero.name, doc.editedByName || 'someone else');
+		}
+	}
+
+	/**
+	 * Listens for changes to this player's heroes made by other devices and tabs, or by a director.
 	 */
 	private watchHeroes() {
 		if (this.watching) {
@@ -215,21 +498,28 @@ export class FirebaseStorageService implements StorageService {
 				if (change.doc.metadata.hasPendingWrites) {
 					return;
 				}
-				const id = change.doc.id;
-				const doc = change.doc.data() as HeroDoc;
-				const known = this.lastWriteIDs.get(id);
-				// Unknown heroes are new elsewhere, or deleted by this tab
-				if (known === undefined) {
-					return;
-				}
-				const changed = (change.type === 'modified' && doc.tab !== this.tabID && doc.writeID !== known)
-					|| (change.type === 'removed');
-				if (changed && !this.stale.has(id)) {
-					this.stale.add(id);
-					TableNotices.changedElsewhere(doc.name);
-				}
+				this.onChangedElsewhere(change.doc.id, change.type === 'removed' ? null : change.doc.data() as HeroDoc);
 			});
 		}, err => console.warn('Stopped listening for hero changes', err));
+	}
+
+	private watchPinned(id: string) {
+		if (this.pinListeners.has(id)) {
+			return;
+		}
+		const { fsMod, db } = this.handles;
+		let first = true;
+		const stop = fsMod.onSnapshot(fsMod.doc(db, 'heroes', id), snap => {
+			if (first) {
+				first = false;
+				return;
+			}
+			if (snap.metadata.hasPendingWrites) {
+				return;
+			}
+			this.onChangedElsewhere(id, snap.exists() ? snap.data() as HeroDoc : null);
+		}, err => console.warn(`Stopped listening for changes to hero ${id}`, err));
+		this.pinListeners.set(id, stop);
 	}
 
 	// #endregion

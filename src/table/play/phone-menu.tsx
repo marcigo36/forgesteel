@@ -1,9 +1,10 @@
 import { Button, Divider, Drawer } from 'antd';
-import { CopyOutlined, EditOutlined, LayoutOutlined, LeftOutlined, UploadOutlined } from '@ant-design/icons';
+import { CopyOutlined, EditOutlined, LayoutOutlined, LeftOutlined, PushpinOutlined, UploadOutlined } from '@ant-design/icons';
 import { DangerButton } from '@/components/controls/danger-button/danger-button';
 import { Hero } from '@/models/hero';
 import { HeroLogic } from '@/logic/hero-logic';
 import { HeroModalType } from '@/enums/hero-modal-type';
+import { getPinnedOwner } from '@/table/play/phone-layout';
 
 interface Props {
 	hero: Hero;
@@ -63,7 +64,13 @@ export const PhoneMenu = (props: Props) => {
 				<Button type='text' icon={<LeftOutlined />} onClick={run(props.onBack)}>All heroes</Button>
 			</div>
 			<Divider style={{ margin: '10px 0' }} />
-			<DangerButton mode='block' label='Delete hero' onConfirm={run(props.onDelete)} />
+			{
+				getPinnedOwner(props.hero.id) ?
+					// Another player's hero: deleting only takes it off this list, so it needn't ask
+					<Button block={true} icon={<PushpinOutlined />} onClick={run(props.onDelete)}>Unpin</Button>
+					:
+					<DangerButton mode='block' label='Delete hero' onConfirm={run(props.onDelete)} />
+			}
 		</Drawer>
 	);
 };

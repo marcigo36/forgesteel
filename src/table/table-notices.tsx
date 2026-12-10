@@ -1,7 +1,12 @@
-import { Button, notification } from 'antd';
+import { Button, ConfigProvider, message, notification } from 'antd';
+import { AppTheme } from '@/components/main/app-theme';
 
-// Sync notices raised outside React (by the storage service). They stay up until dismissed,
+// Sync notices raised outside React (by the storage service). Most stay up until dismissed,
 // because each one means the player has to do something.
+
+// Notices shown this way are drawn outside the app's React tree; this gives them the app's theme
+// (light or dark), as upstream's own notices have
+ConfigProvider.config({ holderRender: children => <AppTheme>{children}</AppTheme> });
 
 const reloadButton = (
 	<Button type='primary' size='small' onClick={() => location.reload()}>
@@ -25,8 +30,22 @@ export class TableNotices {
 		notification.warning({
 			key: `table-conflict-${heroName}`,
 			title: 'Edits from two devices clashed',
-			description: `Your changes to ${heroName} were made while another device changed it too. Nothing is lost: your version was saved as "${copyName}". Reload to see both.`,
-			actions: reloadButton,
+			description: `Your changes to ${heroName} were made on a version from before someone else's change. Nothing is lost: your version was saved as "${copyName}", next to the current ${heroName}.`,
+			duration: 0,
+			placement: 'top'
+		});
+	};
+
+	// A one-line message at the very top: the change itself is already on screen, and must not be covered
+	static changedBy = (heroName: string, byName: string) => {
+		message.info({ key: `table-changed-by-${heroName}`, content: `${byName} changed ${heroName}`, duration: 3 });
+	};
+
+	static pinnedHeroDeleted = (heroName: string) => {
+		notification.info({
+			key: `table-pinned-deleted-${heroName}`,
+			title: `${heroName} was deleted`,
+			description: 'Its owner deleted this hero, so it is no longer pinned.',
 			duration: 0,
 			placement: 'top'
 		});

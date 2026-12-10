@@ -1,6 +1,7 @@
-import { Avatar, Button, Flex, Space } from 'antd';
+import { Avatar, Button, Divider, Flex, Space } from 'antd';
 import { LogoutOutlined, UserOutlined } from '@ant-design/icons';
 import { TableAuth } from '@/table/table-auth';
+import { TablePinsPanel } from '@/table/components/table-pins-panel';
 
 /**
  * Replaces upstream's Connections settings (Patreon and Warehouse) in the table build.
@@ -23,6 +24,14 @@ export const TableAccountPanel = () => {
 			<Button block={true} icon={<LogoutOutlined />} onClick={() => TableAuth.signOut()}>
 				Sign out
 			</Button>
+			{
+				(user.role === 'director' || user.role === 'admin') ?
+					<>
+						<Divider style={{ margin: '6px 0' }}>Pinned heroes</Divider>
+						<TablePinsPanel />
+					</>
+					: null
+			}
 		</Space>
 	);
 };

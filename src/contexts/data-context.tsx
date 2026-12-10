@@ -19,6 +19,8 @@ interface DataManagerDispatchers {
 }
 
 export class DataManager {
+	static current: DataManager | null = null; // FORK: table sync (src/table/firebase) shows changes made elsewhere through this
+
 	private readonly dataService: DataService;
 	private readonly optionsDispatch: ActionDispatch<[ ReducerAction<Options> ]>;
 	private readonly sessionDispatch: ActionDispatch<[ ReducerAction<Session> ]>;
@@ -33,7 +35,18 @@ export class DataManager {
 		this.hiddenSourcebooksDispatch = dispatchers.hiddenSourcebooks;
 		this.heroDispatch = dispatchers.hero;
 		this.sourcebookDispatch = dispatchers.sourcebooks;
+		DataManager.current = this; // FORK: table sync
 	};
+
+	// FORK: table sync - show a hero as it is stored (changed elsewhere, or just pinned) without saving it again
+	showStoredHero(hero: Hero) {
+		this.heroDispatch({ type: ReducerActionKind.UPDATE, payload: hero });
+	}
+
+	// FORK: table sync - take a hero out of the app (deleted elsewhere, or unpinned) without deleting it from storage
+	forgetHero(hero: Hero) {
+		this.heroDispatch({ type: ReducerActionKind.DELETE, payload: hero });
+	}
 
 	async saveOptions(options: Options) {
 		return this.dataService.saveOptions(options)

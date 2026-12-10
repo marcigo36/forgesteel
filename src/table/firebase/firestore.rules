@@ -21,6 +21,12 @@ service cloud.firestore {
       return signedIn() && exists(/databases/$(database)/documents/members/$(email()));
     }
 
+    // Directors (the DM) and admins can see and change every player's heroes
+    function isDirector() {
+      return isMember()
+        && get(/databases/$(database)/documents/members/$(email())).data.role in ['director', 'admin'];
+    }
+
     // The allowlist: document ID is the lower-case email, { role: 'player' | 'director' | 'admin' }.
     // Edited in the Firebase console for now. Anyone signed in may read their own entry, which is how
     // the app finds out whether they're a member.
@@ -32,20 +38,24 @@ service cloud.firestore {
     // Heroes. Saves form a chain: each one names the writeID of the version it was based on, and is
     // accepted only if that is the stored version. A device holding an out-of-date copy therefore can't
     // overwrite a newer edit (the app keeps the refused version as a "conflict copy").
+    // Players read and change their own heroes; directors and admins read and change everyone's.
+    // A hero's owner never changes, and only its owner can delete it.
     match /heroes/{heroID} {
       function ownsStored() {
         return resource.data.owner == request.auth.uid;
       }
 
-      function validIncoming() {
-        return request.resource.data.owner == request.auth.uid
-          && request.resource.data.writeID is string
+      function validContent() {
+        return request.resource.data.writeID is string
           && request.resource.data.data is bytes;
       }
 
-      allow read: if isMember() && ownsStored();
-      allow create: if isMember() && validIncoming() && request.resource.data.get('baseWriteID', null) == null;
-      allow update: if isMember() && ownsStored() && validIncoming()
+      allow read: if isMember() && (ownsStored() || isDirector());
+      allow create: if isMember() && validContent()
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.get('baseWriteID', null) == null;
+      allow update: if isMember() && (ownsStored() || isDirector()) && validContent()
+        && request.resource.data.owner == resource.data.owner
         && request.resource.data.baseWriteID == resource.data.writeID
         && request.resource.data.writeID != resource.data.writeID;
       allow delete: if isMember() && ownsStored();
