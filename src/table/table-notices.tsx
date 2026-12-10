@@ -21,7 +21,7 @@ const reloadButton = (
 export class TableNotices {
 	static changedElsewhere = (heroName: string) => {
 		notification.warning({
-			key: 'table-changed-elsewhere',
+			key: `table-changed-elsewhere-${heroName}`,
 			title: 'Changed on another device',
 			description: `${heroName} was changed on another device or tab. Reload to get the latest version; edits made here before reloading won't be saved.`,
 			actions: reloadButton,
@@ -44,7 +44,7 @@ export class TableNotices {
 		notification.info({
 			key: `table-id-taken-${heroName}`,
 			title: `${heroName} is already at the table`,
-			description: `Someone else has imported this hero file too. Yours was saved as "${copyName}": use that one (the other ${heroName} is theirs, and won't be in your list next time).`,
+			description: `This hero file was already imported, by someone else or on another of your devices. Your import was saved as "${copyName}".`,
 			duration: 0,
 			placement: 'top'
 		});

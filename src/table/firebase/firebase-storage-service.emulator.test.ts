@@ -341,6 +341,22 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		expect(notices.saveFailed).toEqual([]);
 	});
 
+	test('a pinned hero stored in an older format is brought up to date', async () => {
+		const alice = await openDevice('alice@gmail.com');
+		const hero = makeHero('Old Format');
+		// Saved before upstream added this field; the app fills it in when it loads the hero
+		delete (hero as Partial<Hero>).picture;
+		await alice.service().putHero(hero);
+		await alice.settle();
+
+		const dm = await openDevice('dm@gmail.com', 'director');
+		await dm.load();
+		await dm.service().pin(hero.id);
+		expect(dm.display.find(hero.id)?.picture).toBeNull();
+		await dm.service().unpin(hero.id);
+		await dm.settle();
+	});
+
 	test('admins can do what directors can', async () => {
 		const bob = await openDevice('bob@gmail.com');
 		const hero = makeHero('Ashley');

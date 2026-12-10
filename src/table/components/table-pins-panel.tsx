@@ -42,7 +42,8 @@ export const TablePinsPanel = () => {
 		return <div className='ds-text dimmed-text'>No other player has a hero yet.</div>;
 	}
 
-	const owners = [ ...new Set(heroes.map(h => h.ownerName)) ];
+	// Grouped by email: two players can have the same display name
+	const owners = [ ...new Set(heroes.map(h => h.ownerEmail)) ];
 
 	return (
 		<div className='table-pins-panel'>
@@ -52,9 +53,9 @@ export const TablePinsPanel = () => {
 			{
 				owners.map(owner => (
 					<div key={owner}>
-						<HeaderText level={2}>{owner}</HeaderText>
+						<HeaderText level={2}>{heroes.find(h => h.ownerEmail === owner)?.ownerName}</HeaderText>
 						{
-							heroes.filter(h => h.ownerName === owner).map(h => (
+							heroes.filter(h => h.ownerEmail === owner).map(h => (
 								<Flex key={h.id} align='center' justify='space-between' gap={10} style={{ minHeight: 40 }}>
 									<div className='ds-text'>{h.name || 'Unnamed hero'}</div>
 									<Switch checked={h.pinned} onChange={value => setPinned(h.id, value)} aria-label={`Pin ${h.name}`} />

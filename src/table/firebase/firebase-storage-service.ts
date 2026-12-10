@@ -3,8 +3,11 @@ import { FirebaseHandles, getFirebase } from '@/table/firebase/firebase';
 import { TableAuth, TableUser } from '@/table/table-auth';
 import { DataManager } from '@/contexts/data-context';
 import { Hero } from '@/models/hero';
+import { HeroUpdateLogic } from '@/logic/update/hero-update-logic';
 import { Session } from '@/models/session';
 import { Sourcebook } from '@/models/sourcebook';
+import { SourcebookData } from '@/data/sourcebook-data';
+import { SourcebookLogic } from '@/logic/sourcebook-logic';
 import { StorageService } from '@/services/storage/storage-service';
 import { TableNotices } from '@/table/table-notices';
 import { Utils } from '@/utils/utils';
@@ -61,6 +64,10 @@ const withoutVersion = (hero: Hero): Hero => {
 	return copy;
 };
 
+const PIN_LABEL = 'Pinned: ';
+
+const withoutPinLabel = (folder: string) => folder.startsWith(PIN_LABEL) ? '' : folder;
+
 // How the app is told about heroes that changed in storage: upstream's DataManager, through the FORK hook
 export interface HeroDisplay {
 	showStoredHero(hero: Hero): void;
@@ -114,6 +121,9 @@ export class FirebaseStorageService implements StorageService {
 	// Pins asked for and not loaded yet; unpin() takes them out, so a quick on-then-off doesn't stick
 	private readonly pinning = new Set<string>();
 	private watching = false;
+	// Built-in and homebrew sourcebooks, to bring heroes stored in an older format up to date
+	private sourcebooks: Sourcebook[] = [];
+	private sourcebooksLoaded: Promise<void> = Promise.resolve();
 
 	// Where changes from elsewhere are shown. Tests set it; the app uses upstream's DataManager.
 	display: HeroDisplay | null = null;
@@ -180,8 +190,15 @@ export class FirebaseStorageService implements StorageService {
 
 		if (this.isDirector) {
 			for (const id of await this.getPinIDs()) {
-				const doc = await fsMod.getDoc(fsMod.doc(db, 'heroes', id));
-				const data = doc.exists() ? doc.data() as HeroDoc : null;
+				let data: HeroDoc | null;
+				try {
+					const doc = await fsMod.getDoc(fsMod.doc(db, 'heroes', id));
+					data = doc.exists() ? doc.data() as HeroDoc : null;
+				} catch (err) {
+					// Offline, and not in this device's cache: leave it out this time, but keep the pin
+					console.warn(`Could not load pinned hero ${id}`, err);
+					continue;
+				}
 				if (data && data.owner !== this.uid) {
 					this.pinned.set(id, { owner: data.owner, ownerEmail: data.ownerEmail, ownerName: data.ownerName, folder: '' });
 					const hero = this.adopt(id, data);
@@ -196,6 +213,13 @@ export class FirebaseStorageService implements StorageService {
 			}
 		}
 
+		// Heroes loaded now are brought up to date by the app; ones that arrive later (pins, live changes) here.
+		// Not awaited: a failure here mustn't stop the heroes loading.
+		this.sourcebooksLoaded = Promise.all([ Promise.resolve().then(SourcebookData.loadAll), this.getSourcebooks().catch(() => []) ])
+			.then(([ builtIn, homebrew ]) => {
+				this.sourcebooks = SourcebookLogic.getSourcebooks(builtIn, homebrew);
+			})
+			.catch(err => console.warn('Could not load sourcebooks to update heroes with', err));
 		this.watchHeroes();
 		return heroes;
 	}
@@ -278,6 +302,7 @@ export class FirebaseStorageService implements StorageService {
 		}
 		const { fsMod, db } = this.handles;
 		this.pinning.add(id);
+		await this.sourcebooksLoaded;
 		const snap = await fsMod.getDoc(fsMod.doc(db, 'heroes', id));
 		if (!this.pinning.delete(id) || !snap.exists()) {
 			return false;
@@ -288,6 +313,7 @@ export class FirebaseStorageService implements StorageService {
 		this.savePins(fsMod.arrayUnion(id));
 		this.watchPinned(id);
 		if (hero) {
+			this.upgrade(hero);
 			this.app?.showStoredHero(hero);
 		}
 		return true;
@@ -327,8 +353,9 @@ export class FirebaseStorageService implements StorageService {
 		const { fsMod, db } = this.handles;
 		const user = this.user ?? TableAuth.currentUser;
 		const pin = this.pinned.get(hero.id);
-		// The app shows pinned heroes in a folder of their own; store the hero with its real folder
-		const stored = { ...withoutVersion(hero), folder: pin ? pin.folder : hero.folder };
+		// The app shows pinned heroes in a folder of their own; store the hero with its real folder. (A copy of
+		// a pinned hero, say, arrives in that label folder too.)
+		const stored = { ...withoutVersion(hero), folder: pin ? pin.folder : withoutPinLabel(hero.folder) };
 		const writeID = Utils.guid();
 		const data: HeroDoc = {
 			owner: pin ? pin.owner : user.uid,
@@ -349,10 +376,27 @@ export class FirebaseStorageService implements StorageService {
 		// merge keeps fields this code doesn't own
 		fsMod.setDoc(fsMod.doc(db, 'heroes', hero.id), data, { merge: true })
 			.then(() => this.settled(hero.id), err => {
+				if ((err as { code?: string }).code !== 'permission-denied' && this.heads.get(hero.id) === writeID) {
+					// Not stored (and not because of a clash): the next save is based on what is stored
+					if (data.baseWriteID) {
+						this.heads.set(hero.id, data.baseWriteID);
+					} else {
+						this.heads.delete(hero.id);
+					}
+					this.lineages.get(hero.id)?.delete(writeID);
+				}
 				onRejected(err);
 				this.settled(hero.id);
 			});
 		return writeID;
+	}
+
+	private upgrade(hero: Hero) {
+		try {
+			HeroUpdateLogic.updateHero(hero, this.sourcebooks);
+		} catch (err) {
+			console.error(`Error while updating hero [${hero.name} - ${hero.id}]`, err);
+		}
 	}
 
 	private settled(id: string) {
@@ -399,7 +443,7 @@ export class FirebaseStorageService implements StorageService {
 		// The copy is this user's own hero, in the original's real folder
 		const pin = this.pinned.get(hero.id);
 		// (unpinned meanwhile: the folder shown was only the pin's label)
-		const folder = pin ? pin.folder : (hero.folder.startsWith('Pinned: ') ? '' : hero.folder);
+		const folder = pin ? pin.folder : withoutPinLabel(hero.folder);
 		const version: Hero = { ...withoutVersion(hero), id: copy.id, name: copy.name, folder: folder };
 		const name = copy.name;
 		// Later refusals carry later edits, so the copy always ends up with this tab's latest version
@@ -425,7 +469,7 @@ export class FirebaseStorageService implements StorageService {
 				pin.ownerEmail = doc.ownerEmail;
 				pin.ownerName = doc.ownerName;
 				pin.folder = hero.folder;
-				hero.folder = `Pinned: ${doc.ownerName}`;
+				hero.folder = `${PIN_LABEL}${doc.ownerName}`;
 			}
 			this.heads.set(id, doc.writeID);
 			this.lineages.set(id, new Set([ doc.writeID ]));
@@ -505,6 +549,7 @@ export class FirebaseStorageService implements StorageService {
 			TableNotices.changedElsewhere(hero.name);
 			return;
 		}
+		this.upgrade(hero);
 		app.showStoredHero(hero);
 		// Tell players when someone else (the director) changed their hero
 		const user = this.user ?? TableAuth.currentUser;

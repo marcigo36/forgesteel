@@ -31,6 +31,7 @@ interface CachedMember {
  */
 export class TableAuth {
 	private static followedUID: string | null = null;
+	private static signingOut = false;
 
 	private static user: TableUser | null = null;
 
@@ -58,6 +59,10 @@ export class TableAuth {
 					}
 					onChange({ status: 'loading' });
 					const state = await TableAuth.checkMembership(user);
+					if (fb.auth.currentUser?.uid !== user.uid) {
+						// Another account signed in while this one was being checked; its own check follows
+						return;
+					}
 					TableAuth.user = state.status === 'member' ? state.user : null;
 					if (!cancelled) {
 						onChange(state);
@@ -95,7 +100,8 @@ export class TableAuth {
 		TableAuth.followedUID = uid;
 		const fb = await getFirebase();
 		fb.authMod.onAuthStateChanged(fb.auth, user => {
-			if ((user?.uid ?? null) !== uid && typeof location !== 'undefined') {
+			// (not while signOut() is clearing the cache: it reloads itself once that's done)
+			if ((user?.uid ?? null) !== uid && !TableAuth.signingOut && typeof location !== 'undefined') {
 				location.reload();
 			}
 		});
@@ -119,6 +125,7 @@ export class TableAuth {
 			}
 		}
 		localStorage.removeItem(MEMBER_CACHE_KEY);
+		TableAuth.signingOut = true;
 		await fb.authMod.signOut(fb.auth);
 		try {
 			await fb.fsMod.terminate(fb.db);
