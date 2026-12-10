@@ -31,12 +31,12 @@ export const PhoneVitals = (props: Props) => {
 
 	const resourceTiles = [
 		...resources.map(r => (
-			<button key={r.id} className={r.value < 0 ? 'phone-vital warning' : 'phone-vital'} data-short={r.name} onClick={showResources}>
+			<button type='button' key={r.id} className={r.value < 0 ? 'phone-vital warning' : 'phone-vital'} data-short={r.name} onClick={showResources}>
 				<div className='phone-vital-label'>{r.name}</div>
 				<div className='phone-vital-value'>{r.value}</div>
 			</button>
 		)),
-		<button key='surges' className='phone-vital' data-short='Surges' onClick={showResources}>
+		<button type='button' key='surges' className='phone-vital' data-short='Surges' onClick={showResources}>
 			<div className='phone-vital-label'>Surges</div>
 			<div className='phone-vital-value'>{hero.state.surges}</div>
 		</button>
@@ -53,7 +53,7 @@ export const PhoneVitals = (props: Props) => {
 	return (
 		<div className='phone-vitals'>
 			<div className='phone-vitals-row'>
-				<button className={`phone-vital stamina ${staminaTone}`} data-short='Stamina' onClick={showVitals}>
+				<button type='button' className={`phone-vital stamina ${staminaTone}`} data-short='Stamina' onClick={showVitals}>
 					<div className='phone-vital-label'>Stamina{state === 'winded' ? ' · winded' : ''}</div>
 					<div className='phone-vital-value'>
 						{stamina}<span className='phone-vital-max'>/{staminaMax}</span>
@@ -61,7 +61,7 @@ export const PhoneVitals = (props: Props) => {
 					</div>
 					<div className='phone-stamina-bar'><div style={{ width: `${staminaPercent}%` }} /></div>
 				</button>
-				<button className='phone-vital' data-short='Recov' onClick={showVitals}>
+				<button type='button' className='phone-vital' data-short='Recov' onClick={showVitals}>
 					<div className='phone-vital-label'>Recov.</div>
 					<div className='phone-vital-value'>{recoveries}<span className='phone-vital-max'>/{recoveriesMax}</span></div>
 				</button>

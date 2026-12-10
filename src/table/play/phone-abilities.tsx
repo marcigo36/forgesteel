@@ -78,10 +78,11 @@ export const PhoneAbility = (props: ItemProps) => {
 	const cost = getCost(props.ability, props.hero);
 	const resource = Collections.sum(HeroLogic.getHeroicResources(props.hero), r => r.value);
 	const distance = props.ability.distance.map(d => AbilityLogic.getDistance(d, props.ability, props.hero)).join(' or ');
-	const meta = [ distance, props.ability.target ].filter(x => !!x).join(' · ');
+	// Distance and target, once each ("Self · Self" reads as a mistake)
+	const meta = [ ...new Set([ distance, props.ability.target ].filter(x => !!x)) ].join(' · ');
 
 	return (
-		<button className='phone-ability' onClick={() => props.onSelect(props.ability)}>
+		<button type='button' className='phone-ability' onClick={() => props.onSelect(props.ability)}>
 			<div className='phone-ability-head'>
 				<div className='phone-ability-name'>{props.ability.name}</div>
 				{

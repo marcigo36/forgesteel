@@ -81,9 +81,19 @@ export const PhoneHeroPage = (props: Props) => {
 		setCondensed(false);
 	}, [ tab ]);
 
-	// Keeps the highlighted jump chip visible in its own sideways-scrolling row
+	// Keeps the highlighted jump chip visible in its own sideways-scrolling row. This scrolls the row
+	// only: scrollIntoView would also scroll the list, and cancel a jump that is under way
 	useEffect(() => {
-		contentRef.current?.querySelector('.phone-jump.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		const row = contentRef.current?.querySelector<HTMLElement>('.phone-jumps');
+		const chip = row?.querySelector<HTMLElement>('.phone-jump.active');
+		if (!row || !chip) {
+			return;
+		}
+		const rowBox = row.getBoundingClientRect();
+		const chipBox = chip.getBoundingClientRect();
+		if (chipBox.left < rowBox.left || chipBox.right > rowBox.right) {
+			row.scrollBy({ left: chipBox.left - rowBox.left - 16, behavior: 'smooth' });
+		}
 	}, [ activeJump ]);
 
 	if (!hero) {
@@ -95,7 +105,10 @@ export const PhoneHeroPage = (props: Props) => {
 		const content = contentRef.current;
 		const target = content?.querySelector<HTMLElement>(`[data-section='${key}']`);
 		if (content && target) {
-			content.scrollTo({ top: target.offsetTop - 44, behavior: 'smooth' });
+			// Lands the section title just under the sticky chip row
+			const chips = content.querySelector<HTMLElement>('.phone-jumps')?.offsetHeight ?? 0;
+			const top = content.scrollTop + target.getBoundingClientRect().top - content.getBoundingClientRect().top - chips;
+			content.scrollTo({ top: top, behavior: 'smooth' });
 		}
 	};
 
@@ -104,6 +117,7 @@ export const PhoneHeroPage = (props: Props) => {
 			{
 				jumps.map((j, n) => (
 					<button
+						type='button'
 						key={j.key}
 						className={(activeJump ?? jumps[0].key) === j.key || (!activeJump && n === 0) ? 'phone-jump active' : 'phone-jump'}
 						onClick={() => jumpTo(j.key)}
@@ -190,7 +204,7 @@ export const PhoneHeroPage = (props: Props) => {
 		<nav className='phone-tab-bar'>
 			{
 				tabs.map(t => (
-					<button key={t.key} className={t.key === tab ? 'phone-tab active' : 'phone-tab'} onClick={() => setTab(t.key)}>
+					<button type='button' key={t.key} className={t.key === tab ? 'phone-tab active' : 'phone-tab'} onClick={() => setTab(t.key)}>
 						{t.icon}
 						<span>{t.label}</span>
 					</button>
