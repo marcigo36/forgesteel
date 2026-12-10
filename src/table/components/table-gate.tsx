@@ -33,6 +33,14 @@ const TableGateInner = (props: Props) => {
 		return TableAuth.watch(setState);
 	}, []);
 
+	// The gate goes away once the app has loaded; after that, an account change reloads the page
+	const memberUID = state.status === 'member' ? state.user.uid : null;
+	useEffect(() => {
+		if (memberUID) {
+			TableAuth.reloadOnAccountChange(memberUID);
+		}
+	}, [ memberUID ]);
+
 	if (state.status === 'member') {
 		return props.children;
 	}
@@ -73,7 +81,7 @@ const TableGateInner = (props: Props) => {
 							title='Not on the list'
 							description={`${state.email} isn't a member of this table. Ask the person who runs it to add you, then sign in again.`}
 						/>
-						<Button block={true} onClick={() => TableAuth.signOut()}>Use a different account</Button>
+						<Button block={true} onClick={() => TableAuth.signOut(true)}>Use a different account</Button>
 					</>
 				);
 			case 'error':

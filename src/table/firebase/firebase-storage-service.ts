@@ -50,6 +50,9 @@ interface HeroDoc {
 	tab: string;
 	format: string;
 	data: import('firebase/firestore').Bytes;
+	// The last few writeIDs of the version chain, newest last: tells a later page whether a save it finds
+	// left behind by a closed page was accepted (and since built on) or refused
+	recentWrites?: string[];
 	updatedAt: unknown;
 }
 
@@ -115,7 +118,9 @@ export class FirebaseStorageService implements StorageService {
 	// Pins asked for and not loaded yet; unpin() takes them out, so a quick on-then-off doesn't stick
 	private readonly pinning = new Set<string>();
 	// Heroes whose ID turned out to be another player's hero's (both imported the same file): old → new
-	private readonly rekeyed = new Map<string, string>();
+	private readonly rekeyed = new Map<string, { id: string, writeID: string }>();
+	// The version chain of each hero, as last seen (see HeroDoc.recentWrites)
+	private readonly recentWrites = new Map<string, string[]>();
 	private watching = false;
 	private outbox: HeroOutbox | null = null;
 
@@ -152,7 +157,7 @@ export class FirebaseStorageService implements StorageService {
 	 * The new ID of a hero that was given one when first saved (the hero page follows it).
 	 */
 	newIDOf(heroID: string): string | null {
-		return this.rekeyed.get(heroID) ?? null;
+		return this.rekeyed.get(heroID)?.id ?? null;
 	}
 
 	/**
@@ -226,8 +231,10 @@ export class FirebaseStorageService implements StorageService {
 	async putHero(hero: Hero): Promise<Hero> {
 		const moved = this.rekeyed.get(hero.id);
 		if (moved) {
-			// A later save of a hero that was given a new ID: it carries on from the new one
-			hero = { ...withoutVersion(hero), id: moved, tableVersion: (this.latest.get(moved) as VersionedHero | undefined)?.tableVersion } as VersionedHero;
+			// A later save of a hero that was given a new ID: it carries on from the new one. A copy from before
+			// the move counts as based on the first save under the new ID, so a change made since elsewhere
+			// isn't overwritten.
+			hero = { ...withoutVersion(hero), id: moved.id, tableVersion: (hero as VersionedHero).tableVersion ?? moved.writeID } as VersionedHero;
 		} else if (this.isNewHero(hero.id) && await this.idTakenElsewhere(hero.id)) {
 			return this.giveNewID(hero);
 		}
@@ -349,6 +356,8 @@ export class FirebaseStorageService implements StorageService {
 		// The app shows pinned heroes in a folder of their own; store the hero with its real folder
 		const stored = { ...withoutVersion(hero), folder: pin ? pin.folder : hero.folder };
 		const writeID = Utils.guid();
+		const recent = [ ...(this.recentWrites.get(hero.id) ?? []), writeID ].slice(-50);
+		this.recentWrites.set(hero.id, recent);
 		const data: HeroDoc = {
 			owner: pin ? pin.owner : user.uid,
 			ownerEmail: pin ? pin.ownerEmail : user.email,
@@ -358,6 +367,7 @@ export class FirebaseStorageService implements StorageService {
 			baseWriteID: this.heads.get(hero.id) ?? null,
 			editedBy: user.uid,
 			editedByName: user.name,
+			recentWrites: recent,
 			tab: this.tabID,
 			format: BLOB_FORMAT,
 			data: fsMod.Bytes.fromUint8Array(BlobCodec.encode(stored)),
@@ -416,7 +426,9 @@ export class FirebaseStorageService implements StorageService {
 		}
 		// The copy is this user's own hero, in the original's real folder
 		const pin = this.pinned.get(hero.id);
-		const version: Hero = { ...withoutVersion(hero), id: copy.id, name: copy.name, folder: pin ? pin.folder : hero.folder };
+		// (unpinned meanwhile: the folder shown was only the pin's label)
+		const folder = pin ? pin.folder : (hero.folder.startsWith('Pinned: ') ? '' : hero.folder);
+		const version: Hero = { ...withoutVersion(hero), id: copy.id, name: copy.name, folder: folder };
 		const name = copy.name;
 		// Later refusals carry later edits, so the copy always ends up with this tab's latest version
 		const writeID = this.writeHero(version, e => TableNotices.saveFailed(name, e));
@@ -447,9 +459,9 @@ export class FirebaseStorageService implements StorageService {
 
 	private giveNewID(hero: Hero): Hero {
 		const newID = Utils.guid();
-		this.rekeyed.set(hero.id, newID);
 		const moved: Hero = { ...withoutVersion(hero), id: newID };
 		const writeID = this.writeHero(moved, err => this.onHeroRejected(moved, err));
+		this.rekeyed.set(hero.id, { id: newID, writeID: writeID });
 		this.lineages.set(newID, new Set([ writeID ]));
 		const saved: VersionedHero = { ...moved, tableVersion: writeID };
 		this.latest.set(newID, saved);
@@ -484,8 +496,9 @@ export class FirebaseStorageService implements StorageService {
 				stored = { owner: '', writeID: '' } as HeroDoc;
 			}
 			this.outbox?.remove(id, save.writeID);
-			if (stored?.writeID === save.writeID || stored?.tab === this.tabID || this.conflictCopies.has(id)) {
-				// Accepted; or this page has saved the hero since, and dealt with any clash itself
+			const accepted = stored?.writeID === save.writeID || !!stored?.recentWrites?.includes(save.writeID);
+			if (accepted || stored?.tab === this.tabID || this.conflictCopies.has(id)) {
+				// Accepted (and maybe built on since); or this page has saved the hero since, and dealt with any clash
 				continue;
 			}
 			if (!stored && save.baseWriteID === null) {
@@ -508,9 +521,14 @@ export class FirebaseStorageService implements StorageService {
 			hero.tableVersion = doc.writeID;
 			const pin = this.pinned.get(id);
 			if (pin) {
+				// The owner's labels can change (a new Google name); saves must send them as stored
+				pin.owner = doc.owner;
+				pin.ownerEmail = doc.ownerEmail;
+				pin.ownerName = doc.ownerName;
 				pin.folder = hero.folder;
 				hero.folder = `Pinned: ${doc.ownerName}`;
 			}
+			this.recentWrites.set(id, doc.recentWrites ?? [ doc.writeID ]);
 			this.heads.set(id, doc.writeID);
 			this.lineages.set(id, new Set([ doc.writeID ]));
 			this.latest.set(id, hero);
@@ -523,6 +541,7 @@ export class FirebaseStorageService implements StorageService {
 
 	private forget(id: string) {
 		this.heads.delete(id);
+		this.recentWrites.delete(id);
 		this.lineages.delete(id);
 		this.latest.delete(id);
 		this.incoming.delete(id);
@@ -610,9 +629,13 @@ export class FirebaseStorageService implements StorageService {
 		const q = fsMod.query(fsMod.collection(db, 'heroes'), fsMod.where('owner', '==', this.uid));
 		let first = true;
 		fsMod.onSnapshot(q, snap => {
+			// The first snapshot repeats what getHeroes read, unless something changed in between: then it
+			// matters. (One from this device's cache can only repeat it, or be older.)
 			if (first) {
 				first = false;
-				return;
+				if (snap.metadata.fromCache) {
+					return;
+				}
 			}
 			snap.docChanges().forEach(change => {
 				if (change.doc.metadata.hasPendingWrites) {
@@ -632,7 +655,9 @@ export class FirebaseStorageService implements StorageService {
 		const stop = fsMod.onSnapshot(fsMod.doc(db, 'heroes', id), snap => {
 			if (first) {
 				first = false;
-				return;
+				if (snap.metadata.fromCache) {
+					return;
+				}
 			}
 			if (snap.metadata.hasPendingWrites) {
 				return;

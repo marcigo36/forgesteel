@@ -78,7 +78,7 @@ const makeDisplay = (heroes: Hero[]) => {
 };
 
 /** One browser tab: its own Firebase app, signed in to the auth emulator with a Google identity. */
-const openDevice = async (email: string, role: TableRole = 'player') => {
+const openDevice = async (email: string, role: TableRole = 'player', name: string = email) => {
 	const [ appMod, authMod, fsMod ] = await Promise.all([ import('firebase/app'), import('firebase/auth'), import('firebase/firestore') ]);
 	const app = appMod.initializeApp({ apiKey: 'demo-key', projectId: PROJECT, authDomain: `${PROJECT}.firebaseapp.com` }, `device-${++deviceCount}`);
 	const auth = authMod.getAuth(app);
@@ -91,7 +91,7 @@ const openDevice = async (email: string, role: TableRole = 'player') => {
 	fsMod.connectFirestoreEmulator(db, host, Number(port));
 
 	const handles: FirebaseHandles = { auth: auth, db: db, authMod: authMod, fsMod: fsMod };
-	const tableUser: TableUser = { uid: user.uid, email: email, name: email, photoURL: null, role: role };
+	const tableUser: TableUser = { uid: user.uid, email: email, name: name, photoURL: null, role: role };
 	current.handles = handles;
 	current.user = tableUser;
 
@@ -499,6 +499,60 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		const dm2 = await openDevice('dm@gmail.com', 'director');
 		expect((await dm2.load()).some(h => h.id === hero.id)).toBe(false);
 		expect(await dm.service().pin('no-such-hero')).toBe(false);
+	});
+
+	test('a director keeps editing a pinned hero after its owner changes their name', async () => {
+		const alice = await openDevice('alice@gmail.com', 'player', 'Alice A');
+		const hero = makeHero('Renamed');
+		await alice.service().putHero(hero);
+		await alice.settle();
+
+		const dm = await openDevice('dm@gmail.com', 'director');
+		await dm.load();
+		await dm.service().pin(hero.id);
+
+		// Alice's Google name changes; her next save carries it
+		const renamed = await openDevice('alice@gmail.com', 'player', 'Alice B');
+		await renamed.load();
+		await renamed.service().putHero(withNote(renamed.display.find(hero.id)!, 'as Alice B'));
+		await renamed.settle();
+		await until(() => dm.display.find(hero.id)?.state.notes === 'as Alice B', 'Alice\'s save to show for the DM');
+		expect(dm.display.find(hero.id)?.folder).toBe('Pinned: Alice B');
+
+		await dm.service().putHero(withNote(dm.display.find(hero.id)!, 'from the DM'));
+		await dm.settle();
+		expect(notices.conflictCopySaved).toEqual([]);
+		const check = await openDevice('alice@gmail.com');
+		expect((await check.load()).find(h => h.id === hero.id)?.state.notes).toBe('from the DM');
+	});
+
+	test('after a hero gets a new ID, an old copy can\'t overwrite a change made since', async () => {
+		const alice = await openDevice('alice@gmail.com');
+		const file = makeHero('Shared file');
+		await alice.service().putHero(structuredClone(file));
+		await alice.settle();
+
+		// Bob imports the same file; his builder keeps a copy with the old ID
+		const bob = await openDevice('bob@gmail.com');
+		await bob.load();
+		const builderCopy = structuredClone(file);
+		const saved = await bob.service().putHero(structuredClone(file));
+		await bob.settle();
+
+		// Bob's other device changes the hero under its new ID; the first device sees it
+		const other = await openDevice('bob@gmail.com');
+		await other.load();
+		await other.service().putHero(withNote(other.display.find(saved.id)!, 'from the other device'));
+		await other.settle();
+		await until(() => bob.display.find(saved.id)?.state.notes === 'from the other device', 'the change to reach Bob\'s first device');
+
+		// The builder's old copy is saved: it must not undo that change
+		await bob.service().putHero(withNote(builderCopy, 'from the old builder copy'));
+		await bob.settle();
+		const check = await openDevice('bob@gmail.com');
+		const all = await check.load();
+		expect(all.find(h => h.id === saved.id)?.state.notes).toBe('from the other device');
+		expect(all.find(h => h.name === 'Shared file (conflict copy)')?.state.notes).toBe('from the old builder copy');
 	});
 
 	test('a save refused because the player was signed out says so, instead of making a conflict copy', async () => {

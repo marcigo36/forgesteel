@@ -38,6 +38,15 @@ export class HeroOutbox {
 		}
 	}
 
+	/**
+	 * Forgets this user's unsent saves in this browser (on sign-out: the next person mustn't find them).
+	 */
+	static clear(uid: string) {
+		if (typeof localStorage !== 'undefined') {
+			localStorage.removeItem(`forgesteel-table-unsent-${uid}`);
+		}
+	}
+
 	add(id: string, save: Omit<UnsentSave, 'tab'>) {
 		if (!available()) {
 			return;

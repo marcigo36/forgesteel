@@ -40,7 +40,10 @@ export const PhoneHeroPage = (props: Props) => {
 	const { heroID } = useParams<{ heroID: string }>();
 	const heroes = useHeroes();
 	const hero = useMemo(() => heroes.find(h => h.id === heroID), [ heroID, heroes ]);
-	const [ tab, setTab ] = useState<PhoneTab>('actions');
+	const [ chosenTab, setTab ] = useState<PhoneTab>('actions');
+	const hasRetinue = !!hero && (HeroLogic.getCompanions(hero).length + HeroLogic.getFollowers(hero).length + HeroLogic.getRetainers(hero).length + HeroLogic.getSummons(hero).length + HeroLogic.getFixtures(hero).length) > 0;
+	// The retinue can go while its tab is open (changed on another device, say): show Actions then
+	const tab: PhoneTab = (chosenTab === 'retinue' && !hasRetinue) ? 'actions' : chosenTab;
 	const [ menuOpen, setMenuOpen ] = useState<boolean>(false);
 	const [ activeJump, setActiveJump ] = useState<string | null>(null);
 	const [ condensed, setCondensed ] = useState<boolean>(false);
@@ -168,8 +171,7 @@ export const PhoneHeroPage = (props: Props) => {
 		</section>
 	);
 
-	const retinueCount = HeroLogic.getCompanions(hero).length + HeroLogic.getFollowers(hero).length + HeroLogic.getRetainers(hero).length + HeroLogic.getSummons(hero).length + HeroLogic.getFixtures(hero).length;
-	const retinue = retinueCount > 0 ?
+	const retinue = hasRetinue ?
 		<section className='phone-section' data-section='retinue'>
 			<HeaderText className='phone-section-title'>Retinue</HeaderText>
 			<RetinuePanel hero={hero} sourcebooks={props.sourcebooks} onSelectMonster={props.showMonster} onSelectFollower={props.showFollower} onSelectFixture={props.showFixture} />

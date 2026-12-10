@@ -51,8 +51,10 @@ git merge upstream/main
 npm run check
 ```
 
-The workflow can't push a merge that changes upstream's own workflow files (GitHub doesn't let the
-built-in token change workflows); when that happens, merge by hand as above.
+GitHub's built-in token may not push changes to workflow files, which upstream sometimes makes. Then the
+workflow opens an issue saying to merge by hand as above. To avoid that, add a `SYNC_TOKEN` repository
+secret: a fine-grained personal access token for this repo with Contents and Workflows set to read and
+write.
 
 ## Setup
 

@@ -1,3 +1,4 @@
+import { HeroOutbox } from '@/table/firebase/hero-outbox';
 import { getFirebase } from '@/table/firebase/firebase';
 
 export type TableRole = 'player' | 'director' | 'admin';
@@ -30,6 +31,8 @@ interface CachedMember {
  * members/{email} exists in Firestore. The security rules enforce the same thing on every read and write.
  */
 export class TableAuth {
+	private static followedUID: string | null = null;
+
 	private static user: TableUser | null = null;
 
 	static get currentUser(): TableUser {
@@ -83,13 +86,27 @@ export class TableAuth {
 	}
 
 	/**
-	 * Signs out and wipes this browser's copy of the cloud data, so the next person on a shared device
-	 * starts clean. Reloads the page.
+	 * Once the app has loaded, the sign-in gate is gone; if this browser's account changes after that (signed
+	 * out, or another account signed in, in another tab), reload so the gate checks the new one.
 	 */
+	static async reloadOnAccountChange(uid: string) {
+		if (TableAuth.followedUID === uid) {
+			return;
+		}
+		TableAuth.followedUID = uid;
+		const fb = await getFirebase();
+		fb.authMod.onAuthStateChanged(fb.auth, user => {
+			if ((user?.uid ?? null) !== uid && typeof location !== 'undefined') {
+				location.reload();
+			}
+		});
+	}
+
 	/**
-	 * Signing out clears this device's copy of the cloud data, including saves that haven't reached the
-	 * server yet. Unless forced, waits a moment for those, and returns 'unsent' (without signing out) if
-	 * some are still waiting, so the player can be asked first.
+	 * Signs out and wipes this browser's copy of the cloud data (including saves that haven't reached the
+	 * server yet), so the next person on a shared device starts clean, then reloads the page. Unless forced,
+	 * first waits a moment for unsent saves, and returns 'unsent' (without signing out) if some are still
+	 * waiting, so the player can be asked first.
 	 */
 	static async signOut(force = false): Promise<'unsent' | void> {
 		const fb = await getFirebase();
@@ -103,6 +120,9 @@ export class TableAuth {
 			}
 		}
 		localStorage.removeItem(MEMBER_CACHE_KEY);
+		if (fb.auth.currentUser) {
+			HeroOutbox.clear(fb.auth.currentUser.uid);
+		}
 		await fb.authMod.signOut(fb.auth);
 		try {
 			await fb.fsMod.terminate(fb.db);
