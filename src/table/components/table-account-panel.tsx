@@ -11,20 +11,32 @@ export const TableAccountPanel = () => {
 	const user = TableAuth.currentUser;
 	const [ signingOut, setSigningOut ] = useState(false);
 
-	const signOut = () => {
+	const onResult = (result: 'unsent' | 'not-cleared' | void) => {
+		setSigningOut(false);
+		if (result === 'unsent') {
+			Modal.confirm({
+				title: 'Some changes haven\'t been saved to the cloud yet',
+				content: 'This device seems to be offline. Your changes are kept here and sent when it reconnects, but signing out now throws them away.',
+				okText: 'Sign out anyway',
+				okButtonProps: { danger: true },
+				cancelText: 'Stay signed in',
+				onOk: () => signOut(true)
+			});
+		}
+		if (result === 'not-cleared') {
+			Modal.warning({
+				title: 'Couldn\'t sign out',
+				content: 'This device\'s copy of your heroes couldn\'t be wiped, so you are still signed in. Close the app\'s other tabs and windows, then sign out again.',
+				onOk: () => location.reload()
+			});
+		}
+	};
+
+	const signOut = (force = false) => {
 		setSigningOut(true);
-		TableAuth.signOut().then(result => {
+		TableAuth.signOut(force).then(onResult, err => {
 			setSigningOut(false);
-			if (result === 'unsent') {
-				Modal.confirm({
-					title: 'Some changes haven\'t been saved to the cloud yet',
-					content: 'This device seems to be offline. Your changes are kept here and sent when it reconnects, but signing out now throws them away.',
-					okText: 'Sign out anyway',
-					okButtonProps: { danger: true },
-					cancelText: 'Stay signed in',
-					onOk: () => TableAuth.signOut(true)
-				});
-			}
+			Modal.error({ title: 'Couldn\'t sign out', content: err instanceof Error ? err.message : String(err) });
 		});
 	};
 
@@ -40,7 +52,7 @@ export const TableAccountPanel = () => {
 			<div className='ds-text'>
 				Your heroes, homebrew and session are saved to the table's cloud storage, so they're on every device you sign in on.
 			</div>
-			<Button block={true} icon={<LogoutOutlined />} loading={signingOut} onClick={signOut}>
+			<Button block={true} icon={<LogoutOutlined />} loading={signingOut} onClick={() => signOut()}>
 				Sign out
 			</Button>
 			{

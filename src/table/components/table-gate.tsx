@@ -28,6 +28,16 @@ const TableGateInner = (props: Props) => {
 	const [ signingIn, setSigningIn ] = useState<boolean>(false);
 	const [ signInError, setSignInError ] = useState<string | null>(null);
 
+	const switchAccount = () => {
+		TableAuth.signOut(true).then(result => {
+			if (result === 'not-cleared') {
+				setSignInError('This device\'s offline copy couldn\'t be wiped. Close the app\'s other tabs and windows, then try again.');
+				// Firestore is shut down: reload once the message has been read
+				setTimeout(() => location.reload(), 6000);
+			}
+		}, err => setSignInError(err instanceof Error ? err.message : String(err)));
+	};
+
 	useEffect(() => {
 		document.body.classList.add('table-build');
 		return TableAuth.watch(setState);
@@ -81,7 +91,8 @@ const TableGateInner = (props: Props) => {
 							title='Not on the list'
 							description={`${state.email} isn't a member of this table. Ask the person who runs it to add you, then sign in again.`}
 						/>
-						<Button block={true} onClick={() => TableAuth.signOut(true)}>Use a different account</Button>
+						<Button block={true} onClick={switchAccount}>Use a different account</Button>
+						{signInError ? <Alert type='error' showIcon={true} title={signInError} /> : null}
 					</>
 				);
 			case 'error':

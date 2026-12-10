@@ -163,6 +163,40 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		expect(await b.service().getHiddenSourcebookIDs()).toEqual([ 'x' ]);
 	});
 
+	test('a device with an old copy of the session or settings can\'t overwrite a newer one', async () => {
+		const laptop = await openDevice('bob@gmail.com');
+		const phone = await openDevice('bob@gmail.com');
+		expect(await laptop.service().getSession()).toBeNull();
+		expect(await phone.service().getSession()).toBeNull();
+		expect(await phone.service().getHiddenSourcebookIDs()).toBeNull();
+
+		// The laptop runs an encounter, saving the session twice
+		const session = { ...FactoryLogic.createSession(), playerViewID: 'laptop' };
+		await laptop.service().putSession(session);
+		await laptop.service().putSession(session);
+		await laptop.service().putHiddenSourcebookIDs([ 'laptop' ]);
+		await laptop.settle();
+
+		// The phone, still on the session it loaded, saves: refused, and told to reload
+		await phone.service().putSession(FactoryLogic.createSession());
+		await phone.service().putHiddenSourcebookIDs([ 'phone' ]);
+		await phone.settle();
+		await until(() => notices.changedElsewhere.length === 2, 'the phone to be told');
+		expect(new Set(notices.changedElsewhere)).toEqual(new Set([ 'Your session', 'Your sourcebook settings' ]));
+
+		const fresh = await openDevice('bob@gmail.com');
+		expect((await fresh.service().getSession())?.playerViewID).toBe('laptop');
+		expect(await fresh.service().getHiddenSourcebookIDs()).toEqual([ 'laptop' ]);
+
+		// The laptop carries on as normal, and so does the phone once reloaded
+		await laptop.service().putSession(session);
+		await fresh.service().putHiddenSourcebookIDs([ 'reloaded' ]);
+		await laptop.settle();
+		await fresh.settle();
+		expect(notices.saveFailed).toEqual([]);
+		expect(notices.changedElsewhere.length).toBe(2);
+	});
+
 	test('a change on another device shows up at once; an edit on an older copy is kept apart', async () => {
 		const a = await openDevice('alice@gmail.com');
 		const hero = makeHero('Bellamy');

@@ -72,8 +72,14 @@ service cloud.firestore {
     }
 
     // Everything else belongs to one user: profile, homebrew sourcebooks, session, settings.
+    // A player's own data. Session, homebrew and settings saves name the version they replace (as hero
+    // saves do), so a device with an old copy can't overwrite a newer one; pins and the profile don't.
     match /users/{uid}/{document=**} {
-      allow read, write: if isMember() && uid == request.auth.uid;
+      function mine() { return isMember() && uid == request.auth.uid; }
+      function versioned() { return 'writeID' in request.resource.data; }
+      allow read, delete: if mine();
+      allow create: if mine() && (!versioned() || request.resource.data.baseWriteID == null);
+      allow update: if mine() && (!versioned() || request.resource.data.baseWriteID == resource.data.get('writeID', null));
     }
   }
 }

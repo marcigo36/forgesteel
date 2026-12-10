@@ -124,6 +124,8 @@ export class FirebaseStorageService implements StorageService {
 	// Built-in and homebrew sourcebooks, to bring heroes stored in an older format up to date
 	private sourcebooks: Sourcebook[] = [];
 	private sourcebooksLoaded: Promise<void> = Promise.resolve();
+	// The stored version (writeID) of each session, homebrew and settings document, by path
+	private readonly storedVersions = new Map<string, string | null>();
 
 	// Where changes from elsewhere are shown. Tests set it; the app uses upstream's DataManager.
 	display: HeroDisplay | null = null;
@@ -188,6 +190,16 @@ export class FirebaseStorageService implements StorageService {
 			}
 		});
 
+		// Heroes loaded now are brought up to date by the app; ones that arrive later (pins, live changes) here.
+		// Loaded before watching for changes, so those are brought up to date against them. (This never fails:
+		// a failure here mustn't stop the heroes loading.)
+		this.sourcebooksLoaded = Promise.all([ Promise.resolve().then(SourcebookData.loadAll), this.getSourcebooks().catch(() => []) ])
+			.then(([ builtIn, homebrew ]) => {
+				this.sourcebooks = SourcebookLogic.getSourcebooks(builtIn, homebrew);
+			})
+			.catch(err => console.warn('Could not load sourcebooks to update heroes with', err));
+		await this.sourcebooksLoaded;
+
 		if (this.isDirector) {
 			for (const id of await this.getPinIDs()) {
 				let data: HeroDoc | null;
@@ -213,13 +225,6 @@ export class FirebaseStorageService implements StorageService {
 			}
 		}
 
-		// Heroes loaded now are brought up to date by the app; ones that arrive later (pins, live changes) here.
-		// Not awaited: a failure here mustn't stop the heroes loading.
-		this.sourcebooksLoaded = Promise.all([ Promise.resolve().then(SourcebookData.loadAll), this.getSourcebooks().catch(() => []) ])
-			.then(([ builtIn, homebrew ]) => {
-				this.sourcebooks = SourcebookLogic.getSourcebooks(builtIn, homebrew);
-			})
-			.catch(err => console.warn('Could not load sourcebooks to update heroes with', err));
 		this.watchHeroes();
 		return heroes;
 	}
@@ -302,8 +307,14 @@ export class FirebaseStorageService implements StorageService {
 		}
 		const { fsMod, db } = this.handles;
 		this.pinning.add(id);
-		await this.sourcebooksLoaded;
-		const snap = await fsMod.getDoc(fsMod.doc(db, 'heroes', id));
+		let snap;
+		try {
+			await this.sourcebooksLoaded;
+			snap = await fsMod.getDoc(fsMod.doc(db, 'heroes', id));
+		} catch (err) {
+			this.pinning.delete(id);
+			throw err;
+		}
 		if (!this.pinning.delete(id) || !snap.exists()) {
 			return false;
 		}
@@ -383,7 +394,6 @@ export class FirebaseStorageService implements StorageService {
 					} else {
 						this.heads.delete(hero.id);
 					}
-					this.lineages.get(hero.id)?.delete(writeID);
 				}
 				onRejected(err);
 				this.settled(hero.id);
@@ -616,28 +626,27 @@ export class FirebaseStorageService implements StorageService {
 	async getSourcebooks(): Promise<Sourcebook[]> {
 		const { fsMod, db } = this.handles;
 		const snap = await fsMod.getDocs(fsMod.collection(db, 'users', this.uid, 'sourcebooks'));
+		snap.docs.forEach(d => this.storedVersions.set(d.ref.path, d.data().writeID ?? null));
 		return snap.docs
 			.map(d => this.readBlob<Sourcebook>(d.data()))
 			.filter(sb => !!sb);
 	}
 
 	async getSourcebook(id: string): Promise<Sourcebook | null> {
-		const { fsMod, db } = this.handles;
-		const snap = await fsMod.getDoc(fsMod.doc(db, 'users', this.uid, 'sourcebooks', id));
-		return snap.exists() ? this.readBlob<Sourcebook>(snap.data()) : null;
+		const data = await this.readVersioned([ 'sourcebooks', id ]);
+		return data ? this.readBlob<Sourcebook>(data) : null;
 	}
 
 	async putSourcebook(sourcebook: Sourcebook): Promise<Sourcebook> {
-		const { fsMod, db } = this.handles;
-		fsMod.setDoc(fsMod.doc(db, 'users', this.uid, 'sourcebooks', sourcebook.id), this.blobDoc(sourcebook))
-			.catch(err => TableNotices.saveFailed(sourcebook.name || 'the sourcebook', err));
+		this.writeVersioned([ 'sourcebooks', sourcebook.id ], this.blobFields(sourcebook), sourcebook.name || 'A homebrew sourcebook');
 		return sourcebook;
 	}
 
 	async deleteSourcebook(id: string): Promise<void> {
 		const { fsMod, db } = this.handles;
-		fsMod.deleteDoc(fsMod.doc(db, 'users', this.uid, 'sourcebooks', id))
-			.catch(err => TableNotices.saveFailed('the deletion', err));
+		const ref = fsMod.doc(db, 'users', this.uid, 'sourcebooks', id);
+		this.storedVersions.delete(ref.path);
+		fsMod.deleteDoc(ref).catch(err => TableNotices.saveFailed('the deletion', err));
 	}
 
 	// #endregion
@@ -645,15 +654,12 @@ export class FirebaseStorageService implements StorageService {
 	// #region Session
 
 	async getSession(): Promise<Session | null> {
-		const { fsMod, db } = this.handles;
-		const snap = await fsMod.getDoc(fsMod.doc(db, 'users', this.uid, 'state', 'session'));
-		return snap.exists() ? this.readBlob<Session>(snap.data()) : null;
+		const data = await this.readVersioned([ 'state', 'session' ]);
+		return data ? this.readBlob<Session>(data) : null;
 	}
 
 	async putSession(session: Session): Promise<Session> {
-		const { fsMod, db } = this.handles;
-		fsMod.setDoc(fsMod.doc(db, 'users', this.uid, 'state', 'session'), this.blobDoc(session))
-			.catch(err => TableNotices.saveFailed('the session', err));
+		this.writeVersioned([ 'state', 'session' ], this.blobFields(session), 'Your session');
 		return session;
 	}
 
@@ -662,26 +668,55 @@ export class FirebaseStorageService implements StorageService {
 	// #region Hidden sourcebook IDs
 
 	async getHiddenSourcebookIDs(): Promise<string[] | null> {
-		const { fsMod, db } = this.handles;
-		const snap = await fsMod.getDoc(fsMod.doc(db, 'users', this.uid, 'state', 'hidden-sourcebooks'));
-		return snap.exists() ? (snap.data().ids as string[]) : null;
+		const data = await this.readVersioned([ 'state', 'hidden-sourcebooks' ]);
+		return data ? (data.ids as string[]) : null;
 	}
 
 	async putHiddenSourcebookIDs(ids: string[]): Promise<string[]> {
-		const { fsMod, db } = this.handles;
-		fsMod.setDoc(fsMod.doc(db, 'users', this.uid, 'state', 'hidden-sourcebooks'), { ids: ids, updatedAt: fsMod.serverTimestamp() })
-			.catch(err => TableNotices.saveFailed('your sourcebook settings', err));
+		this.writeVersioned([ 'state', 'hidden-sourcebooks' ], { ids: ids }, 'Your sourcebook settings');
 		return ids;
 	}
 
 	// #endregion
 
-	private blobDoc(value: unknown) {
+	/*
+	 * Session, homebrew and settings are saved whole, like heroes, and get the same check: each save names the
+	 * version it replaces, and the rules refuse it if that's no longer the stored one (changed on another
+	 * device since). Unlike heroes there's no conflict copy: the player is told to reload.
+	 */
+
+	private async readVersioned(path: string[]): Promise<import('firebase/firestore').DocumentData | null> {
+		const { fsMod, db } = this.handles;
+		const snap = await fsMod.getDoc(fsMod.doc(db, 'users', this.uid, ...path));
+		this.storedVersions.set(snap.ref.path, snap.exists() ? snap.data().writeID ?? null : null);
+		return snap.exists() ? snap.data() : null;
+	}
+
+	private writeVersioned(path: string[], fields: Record<string, unknown>, what: string) {
+		const { fsMod, db } = this.handles;
+		const ref = fsMod.doc(db, 'users', this.uid, ...path);
+		const base = this.storedVersions.get(ref.path) ?? null;
+		const writeID = Utils.guid();
+		this.storedVersions.set(ref.path, writeID);
+		fsMod.setDoc(ref, { ...fields, writeID: writeID, baseWriteID: base, updatedAt: fsMod.serverTimestamp() })
+			.catch(err => {
+				if ((err as { code?: string }).code === 'permission-denied' && this.handles.auth.currentUser) {
+					TableNotices.changedElsewhere(what);
+					return;
+				}
+				if (this.storedVersions.get(ref.path) === writeID) {
+					// Not stored: the next save replaces what is
+					this.storedVersions.set(ref.path, base);
+				}
+				TableNotices.saveFailed(what.charAt(0).toLowerCase() + what.slice(1), err);
+			});
+	}
+
+	private blobFields(value: unknown) {
 		const { fsMod } = this.handles;
 		return {
 			format: BLOB_FORMAT,
-			data: fsMod.Bytes.fromUint8Array(BlobCodec.encode(value)),
-			updatedAt: fsMod.serverTimestamp()
+			data: fsMod.Bytes.fromUint8Array(BlobCodec.encode(value))
 		};
 	}
 

@@ -111,9 +111,10 @@ export class TableAuth {
 	 * Signs out and wipes this browser's copy of the cloud data (including saves that haven't reached the
 	 * server yet), so the next person on a shared device starts clean, then reloads the page. Unless forced,
 	 * first waits a moment for unsent saves, and returns 'unsent' (without signing out) if some are still
-	 * waiting, so the player can be asked first.
+	 * waiting, so the player can be asked first. Returns 'not-cleared' (still signed in) if the cache couldn't
+	 * be wiped; the page must then be reloaded.
 	 */
-	static async signOut(force = false): Promise<'unsent' | void> {
+	static async signOut(force = false): Promise<'unsent' | 'not-cleared' | void> {
 		const fb = await getFirebase();
 		if (!force) {
 			const sent = await Promise.race([
@@ -124,15 +125,23 @@ export class TableAuth {
 				return 'unsent';
 			}
 		}
-		localStorage.removeItem(MEMBER_CACHE_KEY);
 		TableAuth.signingOut = true;
-		await fb.authMod.signOut(fb.auth);
-		try {
-			await fb.fsMod.terminate(fb.db);
-			await fb.fsMod.clearIndexedDbPersistence(fb.db);
-		} catch (err) {
-			console.warn('Could not clear the offline cache', err);
+		// The cache is wiped before signing out: signing out reloads this app's other tabs, which would open
+		// it again
+		await fb.fsMod.terminate(fb.db);
+		const cleared = await Promise.race([
+			fb.fsMod.clearIndexedDbPersistence(fb.db).then(() => true, err => {
+				console.warn('Could not clear the offline cache', err);
+				return false;
+			}),
+			new Promise<boolean>(resolve => setTimeout(() => resolve(false), 5000))
+		]);
+		if (!cleared) {
+			// Still signed in; the page has to reload, as Firestore is shut down
+			return 'not-cleared';
 		}
+		localStorage.removeItem(MEMBER_CACHE_KEY);
+		await fb.authMod.signOut(fb.auth);
 		location.reload();
 	}
 

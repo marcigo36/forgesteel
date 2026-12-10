@@ -132,6 +132,16 @@ folder only lasts until the next reload: the hero is saved in its owner's folder
 Hero IDs come from hero files, so two players who import the same file have heroes with the same ID. The
 second one's first save is refused, and their hero is kept as "<name> (copy)", with a message saying why.
 
+Session, homebrew sourcebooks and sourcebook settings are saved whole, with the same check: each save
+names the version it replaces, and the rules refuse it if another device has saved since. There is no
+copy for these; the player is told to reload, and the newer version is kept.
+
+Signing out wipes this browser's offline copy first. If another tab of the app keeps it open, signing out
+stops and asks the player to close the other tabs.
+
+Not yet tried: signing in from the app installed to an iPhone home screen. Google's sign-in popup is known
+to misbehave there; if it does, players sign in in Safari instead, or we switch to the redirect sign-in.
+
 Known gap, accepted to keep this simple: if a player edits offline, the app is closed before it
 reconnects, and meanwhile someone else changes the same hero, the offline edit is lost when the app
 reconnects (Firestore resends it, the rules refuse it, and the page that could have kept it as a copy is
