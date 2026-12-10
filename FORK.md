@@ -15,7 +15,8 @@ Firestore, so they're on every device. It's published to GitHub Pages from the `
 ## Where our changes are
 
 Our code lives in `src/table/`, plus these new files: `FORK.md`, `firebase.json`, `.firebaserc`,
-`.env.table.example`, `scripts/table/`, `.github/workflows/table-*.yml`.
+`.env.table.example`, `scripts/table/`, `.github/workflows/table-*.yml`, and `.github/README.md`
+(with `.github/readme/`), which GitHub shows on the repo's front page in place of upstream's `readme.md`.
 
 Changes to upstream's own files are kept to a few lines, each marked `FORK:`
 (`git grep -n "FORK:"` lists them). After a merge, check that each one is still there:
