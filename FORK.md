@@ -144,3 +144,24 @@ After each upstream sync, go through this list.
 | **New ways to connect elsewhere.** We hide Patreon and Warehouse by replacing the Connections section in `settings-modal.tsx`, and the "Local" storage tag in the footer with `.table-build .data-loader .load-states .ant-tag` (`table-gate.scss`). | A new connection setting somewhere else, or a renamed footer class, shows up in our build and confuses players. | Look at Settings and the footer after a merge. |
 | **Upstream's analytics tag.** `table-vite-plugin.ts` removes it from `index.html` by pattern. | Not silent: if upstream rewords the tag, the build stops with an error naming the plugin. Update the pattern. | - |
 | **Upstream's own deploy workflows** (`digitalocean.yml`, `do-registry-cleanup.yml`). | A new upstream workflow would run in our fork and fail (it has none of upstream's secrets). | Check `.github/workflows/` for new files after a merge; disable them in the repo's Actions settings. |
+
+## Plan: offering the phone sheet upstream (later)
+
+Not started; the fork comes first. Upstream's owner invited phone work in issue #47 ("I've not attempted
+to get the app to render at phone size - feel free to take a look at it"). If upstream takes it, the
+`app-routes.tsx` hook and the phone-sheet merge traps go away.
+
+1. Open an issue on andyaiken/forgesteel with iPhone SE screenshots (Actions, Hero, menu, dying hero,
+   dark theme) and ask whether a PR is welcome, and how he'd want it switched (automatic below 600px,
+   or a setting).
+2. If yes, port it to upstream's conventions:
+   - move `src/table/play/` into `src/components/pages/heroes/hero-view/` (or wherever he says);
+     choose between the two pages inside `HeroViewPage` itself instead of through the route;
+   - drop the table-only parts: the `forgesteel-table-full-sheet` key becomes an upstream option;
+   - replace copied logic with shared helpers: export the ability-card cost calculation and the
+     ability grouping from upstream's code so the card and the phone list use the same functions;
+   - add phone sizes (375 × 667) to `scripts/screenshots/` and run `npm run screenshots`;
+   - `npm run check` must pass (lint, type check, tests).
+3. Keep the PR to the hero sheet only; offer other pages separately.
+4. Once merged and synced, delete our copy and the `app-routes.tsx` hook, and remove the phone rows
+   from "Merge traps".
