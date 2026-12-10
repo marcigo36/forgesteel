@@ -7,17 +7,16 @@
   </picture>
 </p>
 
-<h1 align="center">Forge Steel · Table Edition</h1>
+<h1 align="center">Forge Steel, for our table</h1>
 
 <p align="center">
-  A private fork of <a href="https://github.com/andyaiken/forgesteel">Forge Steel</a>, Andy Aiken's hero builder
-  for the <b>DRAW STEEL</b> tabletop RPG, set up for one gaming group.
+  A private hobby fork of <a href="https://github.com/andyaiken/forgesteel">Forge Steel</a>, Andy Aiken's hero builder
+  for the <b>DRAW STEEL</b> tabletop RPG.
 </p>
 
 <p align="center">
   <a href="https://github.com/marcigo36/forgesteel/actions/workflows/table-pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/marcigo36/forgesteel/table-pages.yml?branch=table&label=build%20and%20deploy" alt="Build and deploy"></a>
   <a href="../license.md"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL v3"></a>
-  <a href="https://marcigo36.github.io/forgesteel/"><img src="https://img.shields.io/badge/live-marcigo36.github.io%2Fforgesteel-orange" alt="Live app"></a>
 </p>
 
 > [!NOTE]
