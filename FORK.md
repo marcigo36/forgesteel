@@ -10,7 +10,7 @@ Firestore, so they're on every device. It's published to GitHub Pages from the `
 |---|---|
 | `main` | An exact mirror of upstream. Never commit to it. |
 | `table` | Our build: upstream plus the changes below. GitHub Pages deploys it. |
-| `upstream-sync` | Made by the daily sync workflow; merged into `table` through a PR. |
+| `upstream-sync` | Made by the sync workflow; merged into `table` through a PR. |
 
 ## Where our changes are
 
@@ -37,7 +37,8 @@ upstream (that's how the upstream tests run).
 
 ## Taking upstream changes
 
-The **Table - sync with upstream** workflow runs daily: it updates `main`, merges it into an
+We take upstream changes when we choose to, not on a schedule. To start one, run the
+**Table - sync with upstream** workflow by hand (Actions tab > Run workflow): it updates `main`, merges it into an
 `upstream-sync` branch, fixes `package-lock.json` conflicts automatically, runs the type check and
 tests, and opens a PR into `table`. On any other conflict it opens an issue instead. To merge by hand:
 
@@ -75,7 +76,7 @@ built-in token change workflows); when that happens, merge by hand as above.
 - Settings > Secrets and variables > Actions > **Variables**: `FIREBASE_API_KEY`, `FIREBASE_PROJECT_ID`,
   `FIREBASE_APP_ID` (and optionally `FIREBASE_AUTH_DOMAIN`). These values are public identifiers, not
   secrets; the Firestore rules do the access control.
-- The default branch should be `table`, so the scheduled sync workflow runs.
+- The default branch should be `table`, so visitors and the sync workflow start from our branch.
 - Disable upstream's `Build and deploy` and `Cleanup container registry` workflows (Actions tab), which
   deploy forgesteel.net and can't run here.
 

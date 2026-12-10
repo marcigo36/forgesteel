@@ -1,10 +1,9 @@
-# FORK: once a day, brings andyaiken/forgesteel's main into the fork's main, then opens (or updates)
-# a pull request that merges it into the table branch. Merging that PR is always a person's decision.
+# FORK: run by hand (Actions tab > Table - sync with upstream > Run workflow) when we want Andy's latest:
+# brings andyaiken/forgesteel's main into the fork's main, then opens (or updates) a pull request that
+# merges it into the table branch. Merging that PR is always a person's decision.
 name: Table - sync with upstream
 
 on:
-  schedule:
-    - cron: '17 4 * * *'
   workflow_dispatch:
 
 permissions:
