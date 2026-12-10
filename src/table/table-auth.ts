@@ -86,8 +86,22 @@ export class TableAuth {
 	 * Signs out and wipes this browser's copy of the cloud data, so the next person on a shared device
 	 * starts clean. Reloads the page.
 	 */
-	static async signOut(): Promise<void> {
+	/**
+	 * Signing out clears this device's copy of the cloud data, including saves that haven't reached the
+	 * server yet. Unless forced, waits a moment for those, and returns 'unsent' (without signing out) if
+	 * some are still waiting, so the player can be asked first.
+	 */
+	static async signOut(force = false): Promise<'unsent' | void> {
 		const fb = await getFirebase();
+		if (!force) {
+			const sent = await Promise.race([
+				fb.fsMod.waitForPendingWrites(fb.db).then(() => true, () => true),
+				new Promise<boolean>(resolve => setTimeout(() => resolve(false), 4000))
+			]);
+			if (!sent) {
+				return 'unsent';
+			}
+		}
 		localStorage.removeItem(MEMBER_CACHE_KEY);
 		await fb.authMod.signOut(fb.auth);
 		try {

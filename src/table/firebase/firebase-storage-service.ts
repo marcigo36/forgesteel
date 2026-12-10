@@ -3,6 +3,7 @@ import { FirebaseHandles, getFirebase } from '@/table/firebase/firebase';
 import { TableAuth, TableUser } from '@/table/table-auth';
 import { DataManager } from '@/contexts/data-context';
 import { Hero } from '@/models/hero';
+import { HeroOutbox } from '@/table/firebase/hero-outbox';
 import { Session } from '@/models/session';
 import { Sourcebook } from '@/models/sourcebook';
 import { StorageService } from '@/services/storage/storage-service';
@@ -111,7 +112,12 @@ export class FirebaseStorageService implements StorageService {
 	// Other players' heroes this user has pinned
 	private readonly pinned = new Map<string, PinnedHero>();
 	private readonly pinListeners = new Map<string, () => void>();
+	// Pins asked for and not loaded yet; unpin() takes them out, so a quick on-then-off doesn't stick
+	private readonly pinning = new Set<string>();
+	// Heroes whose ID turned out to be another player's hero's (both imported the same file): old → new
+	private readonly rekeyed = new Map<string, string>();
 	private watching = false;
+	private outbox: HeroOutbox | null = null;
 
 	// Where changes from elsewhere are shown. Tests set it; the app uses upstream's DataManager.
 	display: HeroDisplay | null = null;
@@ -143,6 +149,13 @@ export class FirebaseStorageService implements StorageService {
 	}
 
 	/**
+	 * The new ID of a hero that was given one when first saved (the hero page follows it).
+	 */
+	newIDOf(heroID: string): string | null {
+		return this.rekeyed.get(heroID) ?? null;
+	}
+
+	/**
 	 * The owner's name, if the hero is another player's hero that this user has pinned.
 	 */
 	pinnedOwner(heroID: string): string | null {
@@ -152,6 +165,7 @@ export class FirebaseStorageService implements StorageService {
 	async initialize(): Promise<boolean> {
 		this.fb = await getFirebase();
 		this.user = TableAuth.currentUser;
+		this.outbox = new HeroOutbox(this.user.uid, this.tabID);
 		const { fsMod, db } = this.fb;
 		// Not awaited: it's only bookkeeping, and must not hold up loading when offline
 		fsMod.setDoc(
@@ -195,6 +209,8 @@ export class FirebaseStorageService implements StorageService {
 		}
 
 		this.watchHeroes();
+		// Not awaited: it may have to wait for the connection
+		this.checkSavesLeftBehind().catch(err => console.warn('Could not check saves left by a closed page', err));
 		return heroes;
 	}
 
@@ -208,6 +224,14 @@ export class FirebaseStorageService implements StorageService {
 	}
 
 	async putHero(hero: Hero): Promise<Hero> {
+		const moved = this.rekeyed.get(hero.id);
+		if (moved) {
+			// A later save of a hero that was given a new ID: it carries on from the new one
+			hero = { ...withoutVersion(hero), id: moved, tableVersion: (this.latest.get(moved) as VersionedHero | undefined)?.tableVersion } as VersionedHero;
+		} else if (this.isNewHero(hero.id) && await this.idTakenElsewhere(hero.id)) {
+			return this.giveNewID(hero);
+		}
+
 		const version = (hero as VersionedHero).tableVersion;
 		const lineage = this.lineages.get(hero.id);
 		if (version && lineage && !lineage.has(version)) {
@@ -232,6 +256,12 @@ export class FirebaseStorageService implements StorageService {
 	}
 
 	async deleteHero(id: string): Promise<void> {
+		// A deleted conflict copy must not come back with the next conflict on its original
+		for (const [ original, copy ] of this.conflictCopies) {
+			if (copy.id === id) {
+				this.conflictCopies.delete(original);
+			}
+		}
 		if (this.pinned.has(id)) {
 			// Someone else's hero: only take it off this user's list
 			this.unpin(id);
@@ -258,14 +288,18 @@ export class FirebaseStorageService implements StorageService {
 			.sort((a, b) => a.ownerName.localeCompare(b.ownerName) || a.name.localeCompare(b.name));
 	}
 
-	async pin(id: string): Promise<void> {
+	/**
+	 * Returns false if the hero wasn't pinned after all: it no longer exists, or unpin() came first.
+	 */
+	async pin(id: string): Promise<boolean> {
 		if (this.pinned.has(id)) {
-			return;
+			return true;
 		}
 		const { fsMod, db } = this.handles;
+		this.pinning.add(id);
 		const snap = await fsMod.getDoc(fsMod.doc(db, 'heroes', id));
-		if (!snap.exists()) {
-			return;
+		if (!this.pinning.delete(id) || !snap.exists()) {
+			return false;
 		}
 		const data = snap.data() as HeroDoc;
 		this.pinned.set(id, { owner: data.owner, ownerEmail: data.ownerEmail, ownerName: data.ownerName, folder: '' });
@@ -275,10 +309,12 @@ export class FirebaseStorageService implements StorageService {
 		if (hero) {
 			this.app?.showStoredHero(hero);
 		}
+		return true;
 	}
 
 	unpin(id: string) {
 		const { fsMod } = this.handles;
+		this.pinning.delete(id);
 		const hero = this.latest.get(id);
 		this.pinListeners.get(id)?.();
 		this.pinListeners.delete(id);
@@ -329,9 +365,14 @@ export class FirebaseStorageService implements StorageService {
 		};
 		this.heads.set(hero.id, writeID);
 		this.pending.set(hero.id, (this.pending.get(hero.id) ?? 0) + 1);
+		this.outbox?.add(hero.id, { writeID: writeID, baseWriteID: data.baseWriteID, hero: withoutVersion(hero) });
 		// merge keeps fields this code doesn't own
 		fsMod.setDoc(fsMod.doc(db, 'heroes', hero.id), data, { merge: true })
-			.then(() => this.settled(hero.id), err => {
+			.then(() => {
+				this.outbox?.remove(hero.id, writeID);
+				this.settled(hero.id);
+			}, err => {
+				this.outbox?.remove(hero.id, writeID);
 				onRejected(err);
 				this.settled(hero.id);
 			});
@@ -357,6 +398,11 @@ export class FirebaseStorageService implements StorageService {
 			TableNotices.saveFailed(hero.name, err);
 			return;
 		}
+		if (!this.handles.auth.currentUser) {
+			// Signed out (in another tab, say): not a clash, and a copy couldn't be saved either
+			TableNotices.saveFailed(hero.name, new Error('You were signed out. Sign in again, then make the change again.'));
+			return;
+		}
 		// Another device or person saved first (or deleted the hero). Keep this tab's version as a new hero.
 		this.saveConflictCopy(hero);
 	}
@@ -378,6 +424,78 @@ export class FirebaseStorageService implements StorageService {
 		const shown: VersionedHero = { ...version, tableVersion: writeID };
 		this.latest.set(copy.id, shown);
 		this.app?.showStoredHero(shown);
+	}
+
+	private isNewHero(id: string): boolean {
+		return !this.heads.has(id) && !this.lineages.has(id) && !this.latest.has(id);
+	}
+
+	/**
+	 * Hero IDs come with the hero: two players who import the same hero file both have a hero with the
+	 * same ID. Before the first save, check that no one else's hero already uses it.
+	 */
+	private async idTakenElsewhere(id: string): Promise<boolean> {
+		const { fsMod, db } = this.handles;
+		const check = fsMod.getDocFromServer(fsMod.doc(db, 'heroes', id))
+			.then(snap => snap.exists() && (snap.data() as HeroDoc).owner !== this.uid)
+			// Players may not read others' heroes, but may see that an ID is free: refused means taken
+			.catch(err => (err as { code?: string }).code === 'permission-denied');
+		// Offline or slow: go ahead; if the ID is taken after all, the save is refused and kept as a copy
+		const wait = new Promise<boolean>(resolve => setTimeout(() => resolve(false), 3000));
+		return Promise.race([ check, wait ]);
+	}
+
+	private giveNewID(hero: Hero): Hero {
+		const newID = Utils.guid();
+		this.rekeyed.set(hero.id, newID);
+		const moved: Hero = { ...withoutVersion(hero), id: newID };
+		const writeID = this.writeHero(moved, err => this.onHeroRejected(moved, err));
+		this.lineages.set(newID, new Set([ writeID ]));
+		const saved: VersionedHero = { ...moved, tableVersion: writeID };
+		this.latest.set(newID, saved);
+		this.app?.forgetHero(hero);
+		this.app?.showStoredHero(saved);
+		return saved;
+	}
+
+	/**
+	 * Saves made in a page that closed before the server answered (offline at the table, say). Firestore
+	 * sends them when it can; any it refused because the hero changed elsewhere are kept as conflict copies.
+	 */
+	private async checkSavesLeftBehind() {
+		const left = await this.outbox?.leftBehind() ?? [];
+		if (left.length === 0) {
+			return;
+		}
+		const { fsMod, db } = this.handles;
+		// Resolves once the server has answered every save Firestore kept from the closed page
+		await fsMod.waitForPendingWrites(db);
+		for (const [ id, save ] of left) {
+			let stored: HeroDoc | null;
+			try {
+				const snap = await fsMod.getDocFromServer(fsMod.doc(db, 'heroes', id));
+				stored = snap.exists() ? snap.data() as HeroDoc : null;
+			} catch (err) {
+				if ((err as { code?: string }).code !== 'permission-denied') {
+					// Offline again: try next time the app starts
+					continue;
+				}
+				// Someone else's hero has this ID (a file both imported): this save can't have gone through
+				stored = { owner: '', writeID: '' } as HeroDoc;
+			}
+			this.outbox?.remove(id, save.writeID);
+			if (stored?.writeID === save.writeID || stored?.tab === this.tabID || this.conflictCopies.has(id)) {
+				// Accepted; or this page has saved the hero since, and dealt with any clash itself
+				continue;
+			}
+			if (!stored && save.baseWriteID === null) {
+				// A new hero that never reached the server: save it now
+				const saved = await this.putHero(save.hero);
+				this.app?.showStoredHero(saved);
+				continue;
+			}
+			this.saveConflictCopy(save.hero);
+		}
 	}
 
 	/**
@@ -438,6 +556,8 @@ export class FirebaseStorageService implements StorageService {
 		if (doc === undefined) {
 			return;
 		}
+		// This tab's refused saves have all settled into their conflict copy; a later clash gets a new one
+		this.conflictCopies.delete(id);
 
 		if (doc === null) {
 			const hero = this.latest.get(id);

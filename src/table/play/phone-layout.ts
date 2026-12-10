@@ -30,3 +30,10 @@ export const useFullSheet = (): [ boolean, (value: boolean) => void ] => {
 export const getPinnedOwner = (heroID: string): string | null => {
 	return TableConfig.enabled ? FirebaseStorageService.instance().pinnedOwner(heroID) : null;
 };
+
+/**
+ * The new ID of a hero whose ID turned out to be another player's when it was first saved.
+ */
+export const getNewHeroID = (heroID: string): string | null => {
+	return TableConfig.enabled ? FirebaseStorageService.instance().newIDOf(heroID) : null;
+};

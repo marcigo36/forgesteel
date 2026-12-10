@@ -1,13 +1,32 @@
-import { Avatar, Button, Divider, Flex, Space } from 'antd';
+import { Avatar, Button, Divider, Flex, Modal, Space } from 'antd';
 import { LogoutOutlined, UserOutlined } from '@ant-design/icons';
 import { TableAuth } from '@/table/table-auth';
 import { TablePinsPanel } from '@/table/components/table-pins-panel';
+import { useState } from 'react';
 
 /**
  * Replaces upstream's Connections settings (Patreon and Warehouse) in the table build.
  */
 export const TableAccountPanel = () => {
 	const user = TableAuth.currentUser;
+	const [ signingOut, setSigningOut ] = useState(false);
+
+	const signOut = () => {
+		setSigningOut(true);
+		TableAuth.signOut().then(result => {
+			setSigningOut(false);
+			if (result === 'unsent') {
+				Modal.confirm({
+					title: 'Some changes haven\'t been saved to the cloud yet',
+					content: 'This device seems to be offline. Your changes are kept here and sent when it reconnects, but signing out now throws them away.',
+					okText: 'Sign out anyway',
+					okButtonProps: { danger: true },
+					cancelText: 'Stay signed in',
+					onOk: () => TableAuth.signOut(true)
+				});
+			}
+		});
+	};
 
 	return (
 		<Space orientation='vertical' style={{ width: '100%' }}>
@@ -21,7 +40,7 @@ export const TableAccountPanel = () => {
 			<div className='ds-text'>
 				Your heroes, homebrew and session are saved to the table's cloud storage, so they're on every device you sign in on.
 			</div>
-			<Button block={true} icon={<LogoutOutlined />} onClick={() => TableAuth.signOut()}>
+			<Button block={true} icon={<LogoutOutlined />} loading={signingOut} onClick={signOut}>
 				Sign out
 			</Button>
 			{

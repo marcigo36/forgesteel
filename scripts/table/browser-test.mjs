@@ -31,11 +31,21 @@ await server.listen();
 const base = 'http://localhost:5188/';
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL ?? 'chrome' });
 
+const listen = (page, name) => {
+	page.on('pageerror', e => errors.push(`${name}: ${e.message}`));
+	page.on('console', m => {
+		// Firestore logs a save the rules refused; the offline step below expects exactly that
+		if (m.type() === 'error' && !(expectRefusal && /PERMISSION_DENIED|permission|ERR_INTERNET_DISCONNECTED/i.test(m.text()))) {
+			errors.push(`${name}: ${m.text().slice(0, 200)}`);
+		}
+	});
+};
+let expectRefusal = false;
+
 const openAs = async (email, name, viewport) => {
 	const context = await browser.newContext({ viewport, deviceScaleFactor: 2, isMobile: viewport.width < 1000, hasTouch: viewport.width < 1000 });
 	const page = await context.newPage();
-	page.on('pageerror', e => errors.push(`${name}: ${e.message}`));
-	page.on('console', m => { if (m.type() === 'error') errors.push(`${name}: ${m.text().slice(0, 200)}`); });
+	listen(page, name);
 	await page.goto(base, { waitUntil: 'load' });
 	const popupPromise = page.waitForEvent('popup');
 	await page.getByRole('button', { name: /Google/ }).click();
@@ -55,11 +65,11 @@ const staminaText = page => page.locator('.phone-vital.stamina .phone-vital-valu
 
 try {
 	// Alice, a player, on her phone
-	const alice = await openAs('alice@gmail.com', 'Alice', { width: 375, height: 667 });
+	let alice = await openAs('alice@gmail.com', 'Alice', { width: 375, height: 667 });
 	await shot(alice, 'e-01-alice-signed-in');
 
 	// Alice makes a hero (through the app's own DataManager, as importing one would)
-	const heroID = await alice.evaluate(async () => {
+	const [ heroID, heroFile ] = await alice.evaluate(async () => {
 		const { DataManager } = await import('/src/contexts/data-context.tsx');
 		const { PregenData } = await import('/src/data/pregen-data.ts');
 		const { PregenLogic } = await import('/src/logic/pregen-logic.ts');
@@ -70,7 +80,7 @@ try {
 		const hero = PregenLogic.pregenToHero(PregenData.getPregens().find(p => p.name === 'Lliarion'), sourcebooks, FactoryLogic.createOptions());
 		hero.folder = 'Our Party';
 		await DataManager.current.saveHero(hero);
-		return hero.id;
+		return [ hero.id, JSON.stringify(hero) ];
 	});
 	await alice.goto(`${base}#/hero/view/${heroID}`);
 	const opened = await alice.waitForSelector('.phone-hero-page', { timeout: 20000 }).then(() => true, () => false);
@@ -123,6 +133,42 @@ try {
 	check('the DM sees Alice\'s change at once', dmAfter !== dmBefore, `${dmBefore.replace(/\n/g, '')} -> ${dmAfter.replace(/\n/g, '')}`);
 	await shot(dm, 'e-07-dm-sees-alice-change');
 
+	// Alice takes damage offline, and the app is closed before it reconnects; meanwhile the DM changes the hero
+	const takeDamage = async (page, amount) => {
+		await page.locator('.phone-vital.stamina').click(); await page.waitForTimeout(600);
+		await page.locator('input.ant-input-number-input').first().fill(String(amount));
+		await page.getByRole('button', { name: 'Take Damage' }).click(); await page.waitForTimeout(300);
+		await page.getByRole('button', { name: 'Close' }).last().click(); await page.waitForTimeout(300);
+	};
+	const aliceContext = alice.context();
+	expectRefusal = true;
+	await aliceContext.setOffline(true);
+	await takeDamage(alice, 2);
+	const offlineStamina = await staminaText(alice);
+	// Upstream's save delay, then the save is queued
+	await alice.waitForTimeout(1500);
+	await alice.close();
+	await takeDamage(dm, 1);
+	await dm.waitForTimeout(1500);
+	const dmStamina = await staminaText(dm);
+	await aliceContext.setOffline(false);
+	alice = await aliceContext.newPage();
+	listen(alice, 'Alice (reopened)');
+	await alice.goto(`${base}#/hero`, { waitUntil: 'load' });
+	const copy = alice.getByText('Lliarion (conflict copy)').first();
+	const copied = await copy.waitFor({ timeout: 30000 }).then(() => true, () => false);
+	check('Alice\'s offline edit, refused after the app was reopened, is kept as a conflict copy', copied);
+	await shot(alice, 'e-07b-alice-conflict-copy');
+	if (copied) {
+		await copy.click();
+		await alice.waitForSelector('.phone-hero-page', { timeout: 20000 });
+		check('the copy holds Alice\'s offline edit', await staminaText(alice) === offlineStamina, `${offlineStamina.replace(/\n/g, '')}`);
+	}
+	await alice.goto(`${base}#/hero/view/${heroID}`);
+	await alice.waitForSelector('.phone-hero-page', { timeout: 20000 });
+	check('and the hero itself shows the DM\'s change', await staminaText(alice) === dmStamina, `${dmStamina.replace(/\n/g, '')}`);
+	expectRefusal = false;
+
 	// The DM unpins it from the phone menu
 	await dm.locator('.phone-top-bar button[aria-label="Menu"]').click(); await dm.waitForTimeout(600);
 	await shot(dm, 'e-08-dm-menu-unpin');
@@ -138,6 +184,20 @@ try {
 	await alice.getByText('Account', { exact: true }).click(); await alice.waitForTimeout(800);
 	check('players don\'t get the Pinned heroes list', await alice.getByText('Pinned heroes').count() === 0);
 	await shot(alice, 'e-09-alice-account');
+	// The DM imports Alice's hero file (same hero ID as Alice's hero): it becomes the DM's own hero
+	await dm.setViewportSize({ width: 1280, height: 800 });
+	await dm.goto(`${base}#/hero`); await dm.waitForSelector('.app-footer', { timeout: 20000 });
+	await dm.getByRole('button', { name: /Add/ }).first().click(); await dm.waitForTimeout(600);
+	await dm.locator('input[type=file]').setInputFiles({ name: 'Lliarion.ds-hero', mimeType: 'application/json', buffer: Buffer.from(heroFile) });
+	await dm.waitForFunction(id => /#\/hero\/view\//.test(location.hash) && !location.hash.includes(id), heroID, { timeout: 20000 }).catch(() => {});
+	await dm.waitForTimeout(1500);
+	const hash = await dm.evaluate(() => location.hash);
+	check('an imported file whose hero ID is taken opens as the DM\'s own copy', hash.includes('/hero/view/') && !hash.includes(heroID), hash);
+	check('and the DM\'s copy is on screen', await dm.getByText('Lliarion').count() > 0);
+	await shot(dm, 'e-10-dm-imported-copy');
+	await alice.goto(`${base}#/hero/view/${heroID}`);
+	const aliceStill = await alice.waitForSelector('.phone-hero-page', { timeout: 20000 }).then(() => true, () => false);
+	check('Alice\'s hero is untouched', aliceStill && await staminaText(alice) === dmStamina);
 } catch (e) {
 	check('script step', false, e.message.split('\n')[0]);
 }

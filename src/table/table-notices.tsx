@@ -1,12 +1,16 @@
 import { Button, ConfigProvider, message, notification } from 'antd';
 import { AppTheme } from '@/components/main/app-theme';
+import { TableConfig } from '@/table/table-config';
 
 // Sync notices raised outside React (by the storage service). Most stay up until dismissed,
 // because each one means the player has to do something.
 
 // Notices shown this way are drawn outside the app's React tree; this gives them the app's theme
 // (light or dark), as upstream's own notices have
-ConfigProvider.config({ holderRender: children => <AppTheme>{children}</AppTheme> });
+// (only in the table build: elsewhere this file is loaded but must change nothing)
+if (TableConfig.enabled) {
+	ConfigProvider.config({ holderRender: children => <AppTheme>{children}</AppTheme> });
+}
 
 const reloadButton = (
 	<Button type='primary' size='small' onClick={() => location.reload()}>

@@ -20,7 +20,10 @@ export const TablePinsPanel = () => {
 
 	const setPinned = (id: string, pinned: boolean) => {
 		if (pinned) {
-			service.pin(id).catch(err => setError(err instanceof Error ? err.message : String(err)));
+			service.pin(id)
+				// Not pinned after all (deleted meanwhile, or switched off again): show how things stand
+				.then(ok => ok ? null : service.listTableHeroes().then(setHeroes))
+				.catch(err => setError(err instanceof Error ? err.message : String(err)));
 		} else {
 			service.unpin(id);
 		}

@@ -32,8 +32,9 @@ Changes to upstream's own files are kept to a few lines, each marked `FORK:`
 | `package.json`, `package-lock.json` | Adds the `firebase` dependency. |
 | `.gitignore` | Ignores the Firebase emulator logs. |
 
-Without the `VITE_FIREBASE_*` variables, none of this switches on and the app behaves exactly like
-upstream (that's how the upstream tests run).
+Without the `VITE_FIREBASE_*` variables (and in test runs), sign-in, cloud storage and the director
+features stay off and the app keeps its data in the browser, as upstream does; the phone hero sheet
+still applies at phone widths, since it doesn't depend on Firebase.
 
 ## Taking upstream changes
 
@@ -128,7 +129,18 @@ conflict copy instead of undoing that change.
 Directors and admins: the rules let them read and save every hero (never change its owner, never delete
 someone else's). Their pins are `users/{uid}/state/pins`; a pinned hero shows in a "Pinned: <owner>"
 folder, is saved with its real folder and owner, and deleting it only unpins it. A player whose hero was
-changed by someone else gets a one-line "<name> changed <hero>" message.
+changed by someone else gets a one-line "<name> changed <hero>" message. Moving a pinned hero to another
+folder only lasts until the next reload: the hero is saved in its owner's folder.
+
+Two more cases the storage service handles:
+
+- **Hero IDs come from hero files**, so two players who import the same file have heroes with the same ID.
+  Before a hero's first save the app checks that no one else's hero uses its ID, and if one does, gives
+  it a new ID (the rules let any member see whether an ID is free, but not read someone else's hero).
+- **Saves left behind by a closed page.** Firestore keeps unsent saves across a reload, but if one is
+  refused afterwards, the page that made it is gone. `hero-outbox.ts` notes each unsent save in the
+  browser; the next page checks them against the server and keeps refused ones as conflict copies.
+  Signing out waits for unsent saves, and asks before throwing them away.
 
 ## Phone hero sheet
 

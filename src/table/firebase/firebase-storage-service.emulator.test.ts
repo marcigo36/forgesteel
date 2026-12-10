@@ -114,6 +114,12 @@ const openDevice = async (email: string, role: TableRole = 'player') => {
 	return { service: select, load: load, display: display, handles: handles, user: tableUser, settle: () => fsMod.waitForPendingWrites(db) };
 };
 
+const withNote = (hero: Hero, note: string): Hero => {
+	const copy = structuredClone(hero);
+	copy.state.notes = note;
+	return copy;
+};
+
 const makeHero = (name: string): Hero => {
 	const hero = FactoryLogic.createHero();
 	hero.name = name;
@@ -395,5 +401,117 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		await expect(attempt(dm, { owner: dm.user.uid })).rejects.toThrow();
 		await expect(dm.handles.fsMod.deleteDoc(dm.handles.fsMod.doc(dm.handles.db, 'heroes', hero.id))).rejects.toThrow();
 		expect(await readStored(hero.id)).not.toBeNull();
+
+		// Nobody can put their hero under someone else's name either
+		const fake = makeHero('Fake');
+		const { fsMod, db } = bob.handles;
+		await expect(fsMod.setDoc(fsMod.doc(db, 'heroes', fake.id), {
+			owner: bob.user.uid,
+			ownerEmail: 'alice@gmail.com',
+			ownerName: 'Alice',
+			writeID: 'w1',
+			baseWriteID: null,
+			data: fsMod.Bytes.fromUint8Array(new Uint8Array([ 1 ]))
+		})).rejects.toThrow();
+	});
+
+	test('two players who import the same hero file each keep their own hero', async () => {
+		const file = structuredClone(makeHero('Pregen Pip'));
+
+		const alice = await openDevice('alice@gmail.com');
+		await alice.load();
+		await alice.service().putHero(structuredClone(file));
+		await alice.settle();
+
+		// Bob, and the DM (who could read Alice's), import the same file: same hero ID
+		for (const [ email, role ] of [ [ 'bob@gmail.com', 'player' ], [ 'dm@gmail.com', 'director' ] ] as const) {
+			const device = await openDevice(email, role);
+			await device.load();
+			const imported = { ...structuredClone(file), name: `Pip for ${email}` };
+			const saved = await device.service().putHero(imported);
+			await device.settle();
+			expect(saved.id).not.toBe(file.id);
+
+			const again = await openDevice(email, role);
+			const theirs = await again.load();
+			expect(theirs.find(h => h.id === saved.id)?.name).toBe(`Pip for ${email}`);
+			expect(theirs.some(h => h.id === file.id)).toBe(false);
+
+			// Later saves under the old ID carry on with the new one
+			const edited = withNote(imported, 'later edit');
+			await device.service().putHero(edited);
+			await device.settle();
+			const third = await openDevice(email, role);
+			expect((await third.load()).find(h => h.id === saved.id)?.state.notes).toBe('later edit');
+		}
+
+		const check = await openDevice('alice@gmail.com');
+		expect((await check.load()).find(h => h.id === file.id)?.name).toBe('Pregen Pip');
+		expect(notices.conflictCopySaved).toEqual([]);
+		expect(notices.saveFailed).toEqual([]);
+	});
+
+	test('a second clash gets a conflict copy of its own; the first one is left alone', async () => {
+		const a = await openDevice('alice@gmail.com');
+		const hero = makeHero('Twice');
+		await a.service().putHero(hero);
+		await a.settle();
+
+		const b = await openDevice('alice@gmail.com');
+		await b.load();
+		const stale = (note: string) => withNote(b.display.find(hero.id)!, note);
+
+		const firstStale = stale('first clash');
+		hero.state.notes = 'A one';
+		await a.service().putHero(hero);
+		await a.settle();
+		await until(() => b.display.find(hero.id)?.state.notes === 'A one', 'A\'s first change on B');
+		await b.service().putHero(firstStale);
+		await b.settle();
+
+		const secondStale = stale('second clash');
+		hero.state.notes = 'A two';
+		await a.service().putHero(hero);
+		await a.settle();
+		await until(() => b.display.find(hero.id)?.state.notes === 'A two', 'A\'s second change on B');
+		await b.service().putHero(secondStale);
+		await b.settle();
+
+		const c = await openDevice('alice@gmail.com');
+		const copies = (await c.load()).filter(h => h.name === 'Twice (conflict copy)').map(h => h.state.notes).sort();
+		expect(copies).toEqual([ 'first clash', 'second clash' ]);
+	});
+
+	test('a pin switched off again before it loaded doesn\'t stick', async () => {
+		const alice = await openDevice('alice@gmail.com');
+		const hero = makeHero('Flicker');
+		await alice.service().putHero(hero);
+		await alice.settle();
+
+		const dm = await openDevice('dm@gmail.com', 'director');
+		await dm.load();
+		const pinning = dm.service().pin(hero.id);
+		dm.service().unpin(hero.id);
+		expect(await pinning).toBe(false);
+		await dm.settle();
+		expect(dm.display.find(hero.id)).toBeUndefined();
+
+		const dm2 = await openDevice('dm@gmail.com', 'director');
+		expect((await dm2.load()).some(h => h.id === hero.id)).toBe(false);
+		expect(await dm.service().pin('no-such-hero')).toBe(false);
+	});
+
+	test('a save refused because the player was signed out says so, instead of making a conflict copy', async () => {
+		const a = await openDevice('alice@gmail.com');
+		const hero = makeHero('Signed out');
+		await a.service().putHero(hero);
+		await a.settle();
+		await a.load();
+
+		await a.handles.authMod.signOut(a.handles.auth);
+		await a.service().putHero(withNote(a.display.find(hero.id)!, 'after sign-out'));
+		await until(() => notices.saveFailed.length > 0, 'the save to fail');
+		expect(notices.saveFailed).toEqual([ 'Signed out' ]);
+		expect(notices.conflictCopySaved).toEqual([]);
 	});
 });

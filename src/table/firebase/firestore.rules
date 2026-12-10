@@ -50,12 +50,24 @@ service cloud.firestore {
           && request.resource.data.data is bytes;
       }
 
-      allow read: if isMember() && (ownsStored() || isDirector());
+      // The owner's email (shown to directors) is the owner's own; others' saves keep the owner's labels
+      function ownerLabelsKept() {
+        return ownsStored()
+          ? request.resource.data.ownerEmail == email()
+          : request.resource.data.ownerEmail == resource.data.ownerEmail
+            && request.resource.data.ownerName == resource.data.ownerName;
+      }
+
+      // Anyone may find that an ID is free (resource == null): hero IDs come from hero files, and the app
+      // checks before a hero's first save that no one else's hero already has its ID
+      allow read: if isMember() && (resource == null || ownsStored() || isDirector());
       allow create: if isMember() && validContent()
         && request.resource.data.owner == request.auth.uid
+        && request.resource.data.ownerEmail == email()
         && request.resource.data.get('baseWriteID', null) == null;
       allow update: if isMember() && (ownsStored() || isDirector()) && validContent()
         && request.resource.data.owner == resource.data.owner
+        && ownerLabelsKept()
         && request.resource.data.baseWriteID == resource.data.writeID
         && request.resource.data.writeID != resource.data.writeID;
       allow delete: if isMember() && ownsStored();
