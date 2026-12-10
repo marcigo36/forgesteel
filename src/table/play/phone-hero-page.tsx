@@ -184,7 +184,7 @@ export const PhoneHeroPage = (props: Props) => {
 			content = <>{getJumps(abilityJumps)}{abilitySections}</>;
 			break;
 		case 'hero':
-			content = <>{getJumps([ { key: 'stats', label: 'Stats' }, { key: 'skills', label: 'Skills' }, { key: 'background', label: 'Background' } ])}{details}{choices}</>;
+			content = <>{details}{choices}</>;
 			break;
 		case 'features':
 			content = features;

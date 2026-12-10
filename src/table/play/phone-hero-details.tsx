@@ -41,12 +41,14 @@ export const PhoneCharacteristics = (props: Props) => {
 					return (
 						<StatsRow
 							key={ch}
-							caption={ch.substring(0, 3)}
-							captionExtra={rollModifiers.length > 0 ? <RollModifierMarker modifier={rollModifiers[0]} multiple={rollModifiers.length > 1} /> : null}
 							onClick={() => props.onSelectCharacteristic(ch)}
 							style={{ flex: '1 1 0' }}
 						>
-							<Statistic value={HeroLogic.getCharacteristic(props.hero, ch)} suffix={potencyResistance ? `+${potencyResistance}` : undefined} />
+							<Statistic
+								title={<>{ch.substring(0, 3)}{rollModifiers.length > 0 ? <RollModifierMarker modifier={rollModifiers[0]} multiple={rollModifiers.length > 1} /> : null}</>}
+								value={HeroLogic.getCharacteristic(props.hero, ch)}
+								suffix={potencyResistance ? `+${potencyResistance}` : undefined}
+							/>
 						</StatsRow>
 					);
 				})
@@ -76,14 +78,15 @@ export const PhoneHeroDetails = (props: Props) => {
 			<section className='phone-section' data-section='stats'>
 				<HeaderText className='phone-section-title'>Characteristics</HeaderText>
 				<PhoneCharacteristics {...props} />
+				<div className='phone-hint'>Tap a characteristic to roll a test</div>
 				<StatsRow caption='Statistics'>
 					<Statistic title='Size' value={size.value} suffix={size.mod || undefined} />
 					<Statistic title='Speed' value={speed.value} />
 					<Statistic title='Disengage' value={HeroLogic.getDisengage(hero)} />
 					<Statistic title='Stability' value={HeroLogic.getStability(hero)} />
-					<Statistic title='Save' value={HeroLogic.getSaveThreshold(hero)} suffix={saveBonus ? `+${saveBonus}` : '+'} />
+					<Statistic title='Save' value={HeroLogic.getSaveThreshold(hero)} suffix={saveBonus ? `+${saveBonus}` : undefined} />
 				</StatsRow>
-				<StatsRow caption='Progress' onClick={() => props.onShowState(HeroModalType.Resources)}>
+				<StatsRow caption='Progress ›' onClick={() => props.onShowState(HeroModalType.Resources)}>
 					<Statistic title='Victories' value={hero.state.victories} />
 					<Statistic title='XP' value={hero.state.xp} />
 					<Statistic title='Renown' value={HeroLogic.getRenown(hero)} />
@@ -100,13 +103,13 @@ export const PhoneHeroDetails = (props: Props) => {
 						[ ...skillGroups.entries() ].map(([ list, names ]) => (
 							<div key={list} className='phone-tag-group'>
 								<div className='phone-tag-group-label'>{list}</div>
-								<Flex wrap={true} gap={4}>{names.map(n => <Tag key={n} variant='outlined'>{n}</Tag>)}</Flex>
+								<Flex wrap={true} gap={4}>{names.map(n => <Tag key={n} variant='filled'>{n}</Tag>)}</Flex>
 							</div>
 						))
 				}
 				<div className='phone-tag-group'>
 					<div className='phone-tag-group-label'>Languages</div>
-					<Flex wrap={true} gap={4}>{languages.length > 0 ? languages.map(l => <Tag key={l.name} variant='outlined'>{l.name}</Tag>) : <span className='ds-text dimmed-text'>None</span>}</Flex>
+					<Flex wrap={true} gap={4}>{languages.length > 0 ? languages.map(l => <Tag key={l.name} variant='filled'>{l.name}</Tag>) : <span className='ds-text dimmed-text'>None</span>}</Flex>
 				</div>
 				{
 					(immunities.length + weaknesses.length + conditionImmunities.length) > 0 ?

@@ -196,6 +196,8 @@ $tap: 44px;
 
 	&.condensed .phone-vitals {
 		padding-top: 4px;
+		padding-bottom: 6px;
+		border-bottom: 1px solid var(--fs-card-outline);
 
 		.phone-vital {
 			min-height: 34px;
@@ -282,7 +284,7 @@ $tap: 44px;
 		.phone-section {
 			margin-bottom: 8px;
 
-			// Upstream's HeaderText, set smaller: the jump chips above already name the sections
+			// Upstream's HeaderText, set smaller: section titles are signposts, not headings
 			.phone-section-title {
 				margin: 4px 0 6px 0;
 				padding: 2px 0;
@@ -374,10 +376,54 @@ $tap: 44px;
 		.phone-characteristics {
 			.stats-row {
 				padding: 8px 2px;
+			}
 
-				.stats-row-caption {
-					margin: 6px 2px 0 2px;
-					padding-top: 6px;
+			.ant-statistic {
+				text-align: center;
+			}
+
+			.ant-statistic-title {
+				display: flex;
+				justify-content: center;
+				align-items: center;
+				gap: 2px;
+			}
+		}
+
+		// Says what tapping does, where nothing else would
+		.phone-hint {
+			margin: -2px 2px 8px 2px;
+			font-size: 11px;
+			color: var(--fs-text-muted);
+		}
+
+		// Upstream's background rows (its compact choices panel), as a tappable list
+		.choices-section.compact {
+			margin: 0;
+			padding: 0;
+			border: 1px solid var(--fs-card-outline);
+			border-radius: 10px;
+			background: var(--fs-surface-raised);
+			overflow: hidden;
+
+			.selectable-row {
+				position: relative;
+				min-height: 44px;
+				padding: 10px 28px 10px 12px;
+				display: flex;
+				align-items: center;
+				border-bottom: 1px solid var(--fs-card-outline);
+
+				&:last-child {
+					border-bottom: none;
+				}
+
+				&::after {
+					content: '›';
+					position: absolute;
+					right: 12px;
+					font-size: 18px;
+					color: var(--fs-text-muted);
 				}
 			}
 		}
@@ -409,6 +455,11 @@ $tap: 44px;
 				margin: 0;
 				font-size: 13px;
 				line-height: 24px;
+			}
+
+			// Plain labels, not buttons: they do nothing when tapped
+			.ant-tag-filled {
+				background: var(--fs-surface-raised);
 			}
 		}
 	}
