@@ -84,7 +84,7 @@ export const PhoneHeroDetails = (props: Props) => {
 					<Statistic title='Speed' value={speed.value} />
 					<Statistic title='Disengage' value={HeroLogic.getDisengage(hero)} />
 					<Statistic title='Stability' value={HeroLogic.getStability(hero)} />
-					<Statistic title='Save' value={HeroLogic.getSaveThreshold(hero)} suffix={saveBonus ? `+${saveBonus}` : undefined} />
+					<Statistic title='Save' value={HeroLogic.getSaveThreshold(hero)} suffix={saveBonus > 0 ? `+${saveBonus}` : (saveBonus < 0 ? `${saveBonus}` : '+')} />
 				</StatsRow>
 				<StatsRow caption='Progress ›' onClick={() => props.onShowState(HeroModalType.Resources)}>
 					<Statistic title='Victories' value={hero.state.victories} />

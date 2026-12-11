@@ -428,6 +428,17 @@ $tap: 44px;
 					margin-bottom: 4px;
 				}
 
+				.phone-feature-preview {
+					font-size: 13px;
+					line-height: 18px;
+					color: var(--fs-text-muted);
+					display: -webkit-box;
+					-webkit-line-clamp: 3;
+					line-clamp: 3;
+					-webkit-box-orient: vertical;
+					overflow: hidden;
+				}
+
 				.phone-resource-gain {
 					display: flex;
 					justify-content: space-between;
