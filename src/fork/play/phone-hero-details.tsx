@@ -1,13 +1,13 @@
 import { Flex, Statistic, Tag } from 'antd';
 import { Characteristic } from '@/enums/characteristic';
 import { DamageModifierType } from '@/enums/damage-modifier-type';
-import { FeatureLogic } from '@/logic/feature-logic';
 import { FormatLogic } from '@/logic/format-logic';
 import { HeaderText } from '@/components/controls/header-text/header-text';
 import { Hero } from '@/models/hero';
 import { HeroLogic } from '@/logic/hero-logic';
 import { HeroModalType } from '@/enums/hero-modal-type';
 import { RollModifierMarker } from '@/components/controls/roll-modifier-marker/roll-modifier-marker';
+import { RollModifierPanel } from '@/components/panels/roll-modifier-panel/roll-modifier-panel';
 import { RollType } from '@/enums/roll-type';
 import { Sourcebook } from '@/models/sourcebook';
 import { StatsRow } from '@/components/panels/stats-row/stats-row';
@@ -127,7 +127,7 @@ export const PhoneHeroDetails = (props: Props) => {
 					rollModifiers.length > 0 ?
 						<div className='phone-tag-group'>
 							<div className='phone-tag-group-label'>Roll modifiers</div>
-							{rollModifiers.map(f => <div key={f.id} className='ds-text'><b>{f.data.modifier}</b>: {FeatureLogic.getRollModifierScope(f.data)}</div>)}
+							{rollModifiers.map(f => <RollModifierPanel key={f.id} modifier={f} />)}
 						</div>
 						: null
 				}
