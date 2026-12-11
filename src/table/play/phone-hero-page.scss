@@ -382,6 +382,11 @@ $tap: 44px;
 		.phone-features {
 			padding-top: 8px;
 
+			// Upstream's blue pills (as on its feature window and ability cards), a touch larger for phones
+			.pill {
+				font-size: 9px;
+			}
+
 			.phone-features-empty {
 				padding: 16px 4px;
 			}
@@ -408,6 +413,11 @@ $tap: 44px;
 					font-weight: 400;
 					font-size: 12px;
 					color: var(--fs-text-muted);
+				}
+
+				.pill {
+					margin-left: 6px;
+					vertical-align: 2px;
 				}
 			}
 
@@ -436,17 +446,7 @@ $tap: 44px;
 						border-top: none;
 					}
 
-					.phone-resource-amount {
-						flex: 0 0 auto;
-						text-align: right;
-						white-space: nowrap;
-
-						small {
-							margin-left: 4px;
-							font-size: 11px;
-							color: var(--fs-text-muted);
-						}
-					}
+					align-items: center;
 				}
 			}
 

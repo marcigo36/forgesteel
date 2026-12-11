@@ -3,6 +3,7 @@ import { FeatureType } from '@/enums/feature-type';
 import { HeaderText } from '@/components/controls/header-text/header-text';
 import { Hero } from '@/models/hero';
 import { HeroLogic } from '@/logic/hero-logic';
+import { Pill } from '@/components/controls/pill/pill';
 import { ResourceGainFrequency } from '@/enums/resource-gain-frequency';
 
 interface Props {
@@ -112,10 +113,7 @@ export const PhoneFeatures = (props: Props) => {
 							r.gains.map((g, n) => (
 								<div key={n} className='phone-resource-gain'>
 									<span>{g.trigger}</span>
-									<span className='phone-resource-amount'>
-										<b>+{g.value}</b>
-										{g.frequency !== ResourceGainFrequency.AtWill ? <small>{g.frequency.toLowerCase()}</small> : null}
-									</span>
+									<Pill>+{g.value} {g.frequency !== ResourceGainFrequency.AtWill ? g.frequency : null}</Pill>
 								</div>
 							))
 						}
@@ -131,11 +129,15 @@ export const PhoneFeatures = (props: Props) => {
 								g.entries.map(e => {
 									// The source, unless the name already says it ("Dwarf Culture" from Dwarf)
 									const showSource = g.name !== 'Items' && !e.feature.name.startsWith(e.source);
-									const meta = [ showSource ? e.source : null, e.level && e.level > 1 ? `level ${e.level}` : null ].filter(m => m !== null).join(' · ');
+									const level = e.level && e.level > 1 ? e.level : null;
 									const preview = getPreview(e.feature.description, g.name === 'Items');
 									return (
 										<button type='button' key={e.feature.id} className='phone-feature-row' onClick={() => props.onSelectFeature(e.feature)}>
-											<div className='phone-feature-name'>{e.feature.name}{meta ? <span className='phone-feature-meta'>{meta}</span> : null}</div>
+											<div className='phone-feature-name'>
+												{e.feature.name}
+												{showSource ? <span className='phone-feature-meta'>{e.source}</span> : null}
+												{level ? <Pill>Level {level}</Pill> : null}
+											</div>
 											{preview ? <div className='phone-feature-preview'>{preview}</div> : null}
 										</button>
 									);
