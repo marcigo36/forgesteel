@@ -1,9 +1,9 @@
-import { useFullSheet, usePhoneLayout } from '@/table/play/phone-layout';
+import { useFullSheet, usePhoneLayout } from '@/fork/play/phone-layout';
 import { ComponentProps } from 'react';
 import { FloatButton } from 'antd';
 import { HeroViewPage } from '@/components/pages/heroes/hero-view/hero-view-page';
 import { MobileOutlined } from '@ant-design/icons';
-import { PhoneHeroPage } from '@/table/play/phone-hero-page';
+import { PhoneHeroPage } from '@/fork/play/phone-hero-page';
 
 type Props = ComponentProps<typeof HeroViewPage>;
 

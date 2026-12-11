@@ -1,10 +1,10 @@
 import { Alert, Button, Flex, Spin } from 'antd';
 import { ReactNode, useEffect, useState } from 'react';
-import { TableAuth, TableAuthState } from '@/table/table-auth';
+import { TableAuth, TableAuthState } from '@/fork/table-auth';
 import { GoogleOutlined } from '@ant-design/icons';
 import { LogoPanel } from '@/components/panels/logo/logo-panel';
-import { TableConfig } from '@/table/table-config';
-import { installStatusTint } from '@/table/status-tint';
+import { TableConfig } from '@/fork/table-config';
+import { installStatusTint } from '@/fork/status-tint';
 
 import './table-gate.scss';
 

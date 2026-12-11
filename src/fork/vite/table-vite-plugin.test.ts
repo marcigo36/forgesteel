@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { removeAnalytics } from '@/table/vite/table-vite-plugin';
+import { removeAnalytics } from '@/fork/vite/table-vite-plugin';
 
 describe('removeAnalytics', () => {
 	const html = readFileSync('index.html', 'utf8');

@@ -28,8 +28,8 @@ import { useState } from 'react';
 import { useTheme } from '@/hooks/use-theme';
 
 // FORK: table account
-import { TableAccountPanel } from '@/table/components/table-account-panel';
-import { TableConfig } from '@/table/table-config';
+import { TableAccountPanel } from '@/fork/components/table-account-panel';
+import { TableConfig } from '@/fork/table-config';
 
 import './settings-modal.scss';
 

@@ -3,7 +3,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 // FORK: table build
-import { tableVitePlugin } from './src/table/vite/table-vite-plugin.ts';
+import { tableVitePlugin } from './src/fork/vite/table-vite-plugin.ts';
 
 // https://vitejs.dev/config/
 export default defineConfig({

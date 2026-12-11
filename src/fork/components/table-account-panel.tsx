@@ -1,7 +1,7 @@
 import { Avatar, Button, Divider, Flex, Modal, Space } from 'antd';
 import { LogoutOutlined, UserOutlined } from '@ant-design/icons';
-import { TableAuth } from '@/table/table-auth';
-import { TablePinsPanel } from '@/table/components/table-pins-panel';
+import { TableAuth } from '@/fork/table-auth';
+import { TablePinsPanel } from '@/fork/components/table-pins-panel';
 import { useState } from 'react';
 
 /**

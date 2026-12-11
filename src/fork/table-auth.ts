@@ -1,4 +1,4 @@
-import { getFirebase } from '@/table/firebase/firebase';
+import { getFirebase } from '@/fork/firebase/firebase';
 
 export type TableRole = 'player' | 'director' | 'admin';
 

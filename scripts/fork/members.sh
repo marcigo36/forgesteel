@@ -2,9 +2,9 @@
 # FORK: manage the table's allowlist (Firestore members/{email}) from the command line.
 # Uses the Firebase CLI's login (npx firebase-tools login); the project comes from .firebaserc.
 #
-#   scripts/table/members.sh list
-#   scripts/table/members.sh add someone@gmail.com [player|director|admin]
-#   scripts/table/members.sh remove someone@gmail.com
+#   scripts/fork/members.sh list
+#   scripts/fork/members.sh add someone@gmail.com [player|director|admin]
+#   scripts/fork/members.sh remove someone@gmail.com
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

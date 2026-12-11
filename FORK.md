@@ -17,8 +17,8 @@ tracked through the `upstream` remote (`git remote add upstream https://github.c
 
 ## Where our changes are
 
-Our code lives in `src/table/`, plus these new files: `FORK.md`, `firebase.json`, `.firebaserc`,
-`.env.table.example`, `scripts/table/`, `.github/workflows/table-*.yml`, and `.github/README.md`
+Our code lives in `src/fork/`, plus these new files: `FORK.md`, `firebase.json`, `.firebaserc`,
+`.env.table.example`, `scripts/fork/`, `.github/workflows/table-*.yml`, and `.github/README.md`
 (with `.github/readme/`), which GitHub shows on the repo's front page in place of upstream's `readme.md`.
 
 Changes to upstream's own files are kept to a few lines, each marked `FORK:`
@@ -64,8 +64,8 @@ Pushing `main` deploys it; the deploy workflow runs the tests first and doesn't 
 4. **Firestore Database**: create it (production mode).
 5. Deploy the rules: `npx firebase-tools login`, then
    `npx firebase-tools deploy --only firestore:rules --project <project-id>`
-   (or paste `src/table/firebase/firestore.rules` into the console's Rules tab).
-6. Add members with `scripts/table/members.sh add someone@gmail.com player` (roles: `player`,
+   (or paste `src/fork/firebase/firestore.rules` into the console's Rules tab).
+6. Add members with `scripts/fork/members.sh add someone@gmail.com player` (roles: `player`,
    `director`, `admin`; also `list` and `remove`). Players see and change only their own heroes.
    Directors (the DM) and admins see and change everyone's, and can pin other players' heroes to their
    own hero list (Settings → Account → Pinned heroes). It uses the Firebase CLI login. In the console this is
@@ -98,23 +98,23 @@ Settings → Authorized domains.
 `npx vitest run` skips the cloud storage tests. To run them against the Firebase emulators (needs Java 21):
 
 ```sh
-npx firebase-tools emulators:exec --only firestore,auth --project demo-table "npx vitest run src/table"
+npx firebase-tools emulators:exec --only firestore,auth --project demo-table "npx vitest run src/fork"
 ```
 
 The deploy workflow runs the full suite this way before publishing.
 
-`scripts/table/browser-test.mjs` runs the real app in table mode, in Chrome, against the emulators: a
+`scripts/fork/browser-test.mjs` runs the real app in table mode, in Chrome, against the emulators: a
 player on a phone and a director, signed in through the auth emulator, save, pin, see each other's changes
 live, and unpin. It's the only test that runs the table build in a browser, so run it after an upstream
 merge (needs Java 21 and Chrome):
 
 ```sh
-npx firebase-tools emulators:exec --only firestore,auth --project demo-table "node scripts/table/browser-test.mjs /tmp/shots"
+npx firebase-tools emulators:exec --only firestore,auth --project demo-table "node scripts/fork/browser-test.mjs /tmp/shots"
 ```
 
 ## Storage model
 
-See the comment at the top of `src/table/firebase/firebase-storage-service.ts`. In short: heroes are
+See the comment at the top of `src/fork/firebase/firebase-storage-service.ts`. In short: heroes are
 `heroes/{id}` documents (gzipped JSON plus owner and a write ID); each save names the write ID it was
 based on, and the rules only accept it if that is the stored one, so an out-of-date device (or a batch
 of edits queued offline) can never overwrite a newer edit. A
@@ -153,7 +153,7 @@ them away.
 
 ## Phone hero sheet
 
-`src/table/play/`. On screens 600px wide and narrower (phones; tablets keep upstream's layout), the hero
+`src/fork/play/`. On screens 600px wide and narrower (phones; tablets keep upstream's layout), the hero
 view is a play-first sheet: a name bar with a ⋯ menu (in place of upstream's top and bottom bars),
 an always-visible vitals strip (stamina, recoveries, heroic resource, surges, conditions), and tabs for
 Actions, Hero, Features and Retinue. It takes the same props as upstream's `HeroViewPage`, so every tap
@@ -183,27 +183,27 @@ Most upstream changes that affect us fail loudly: a conflict on a `FORK:` line, 
 move on. The traps below merge cleanly and pass the type check and tests, but still break something.
 After each upstream sync, go through this list.
 
-### Phone hero sheet (`src/table/play/`)
+### Phone hero sheet (`src/fork/play/`)
 
 | Trap | What breaks | How to check |
 |---|---|---|
-| **Class names we style.** Upstream's `.header-text-panel`, `.header-text-content`, `.header-text`, `.stats-row`, `.stats-row-caption`, `.choices-section.compact`, `.selectable-row`; antd's `.ant-btn`, `.ant-btn-dangerous`, `.ant-tag`, `.ant-tag-filled`, `.ant-tag-warning`, `.ant-tag-error`, `.ant-statistic`, `.ant-statistic-title`, `.ant-statistic-content`. | A rename (or an antd major upgrade) silently drops our overrides: section titles grow, the Features header spills sideways, condition tags go pale, the Background list loses its rows. | Look at every tab on a 375px-wide screen. `grep -n "\.ant-\|header-text\|stats-row\|choices-section\|selectable-row" src/table/play/phone-hero-page.scss` lists them. |
+| **Class names we style.** Upstream's `.header-text-panel`, `.header-text-content`, `.header-text`, `.stats-row`, `.stats-row-caption`, `.choices-section.compact`, `.selectable-row`, `.pill`; antd's `.ant-btn`, `.ant-btn-dangerous`, `.ant-tag`, `.ant-tag-filled`, `.ant-tag-warning`, `.ant-tag-error`, `.ant-statistic`, `.ant-statistic-title`, `.ant-statistic-content`. | A rename (or an antd major upgrade) silently drops our overrides: section titles grow, the blue pills shrink, condition tags go pale, the Background list loses its rows. | Look at every tab on a 375px-wide screen. `grep -n "\.ant-\|header-text\|stats-row\|choices-section\|selectable-row\|pill" src/fork/play/phone-hero-page.scss` lists them. |
 | **Theme variables.** `--fs-accent`, `--fs-accent-wash`, `--fs-canvas`, `--fs-card-outline`, `--fs-chrome`, `--fs-chrome-edge`, `--fs-chrome-text`, `--fs-control-surface`, `--fs-shadow-raised`, `--fs-surface-raised`, `--fs-surface-sunken`, `--fs-text-muted`, `--fs-text-strong`, and `html[data-theme]`. | A renamed variable resolves to nothing: transparent cards, missing bars, unreadable dark mode. | Check light and dark theme. `git diff <old>..<new> -- src/style/tokens.scss` for removed names. |
 | **Logic we copied instead of calling.** `getCost` in `phone-abilities.tsx` repeats the cost modifiers of upstream's ability card; `useAbilityGroups` decides which abilities show (standard abilities per `options.shownStandardAbilities`, free strikes via `HeroLogic.applyAbilityCustomization` and `AbilityData.freeStrikeMelee/Ranged`). | If upstream changes how costs or standard abilities work, the phone list disagrees with the desktop sheet. | Open the same hero on desktop and phone; compare the ability list and costs. Check upstream's diff of `ability-panel` and `hero-view` for cost or ability-list changes. |
 | **Which features the Features tab lists.** `listedTypes` in `phone-features.tsx` copies the default filter of upstream's `FeaturesPanel` (`features-panel.tsx`); the grouping matches each feature's `source` against the hero's class, subclass, kit, ancestry, culture, career, complication, titles and items. | A new feature type upstream lists would be missing on phones; a change to how `HeroLogic.getFeatures` names sources would drop features into "Other". | Compare the filter in upstream's `features-panel.tsx` after a merge; open a few heroes' Features tab and check nothing sits in "Other" unexpectedly. |
 | **New things on upstream's hero sheet.** A new tab, panel or hero data on `HeroViewPage`. | It appears on desktop and tablets but not on our phone sheet. | Skim upstream's diff of `src/components/pages/heroes/hero-view/`. |
 | **New hero windows.** Our ⋯ menu lists `HeroModalType` values by hand (`phone-menu.tsx`). | A new upstream window isn't reachable from the phone menu. | Compare `src/enums/hero-modal-type.ts` with the list in `phone-menu.tsx`. |
 | **App bars.** Upstream pages draw their own top and bottom bars, so our phone page has none by not rendering upstream's page. The "Full sheet" return button sits 72px up, above upstream's bottom bar. | If upstream moves the bars into a shared layout, phones get two sets of bars; if the bottom bar changes height, the return button overlaps it. | Open a hero on a phone, and the Full sheet from its menu. |
-| **Upstream goes mobile.** Upstream switches to its compact layout below 1000px (`data-loader.tsx`); ours takes over at 600px. | If upstream ships its own phone layout, we may no longer need ours. | Read upstream's release notes; if theirs is good enough, remove the `app-routes.tsx` hook and `src/table/play/`. |
+| **Upstream goes mobile.** Upstream switches to its compact layout below 1000px (`data-loader.tsx`); ours takes over at 600px. | If upstream ships its own phone layout, we may no longer need ours. | Read upstream's release notes; if theirs is good enough, remove the `app-routes.tsx` hook and `src/fork/play/`. |
 
 ### Sign-in and storage
 
 | Trap | What breaks | How to check |
 |---|---|---|
-| **iOS status bar colour.** `src/table/status-tint.ts` gives iOS home-screen apps a solid status bar in the top bars' colour, `--fs-chrome`. | If upstream renames that token or gives the top bars another colour, the status bar no longer matches (or the blurry haze comes back if the token is gone). No conflict shows. | Check `--fs-chrome` still exists in `src/style/tokens.scss` and is what `.app-header` uses. |
+| **iOS status bar colour.** `src/fork/status-tint.ts` gives iOS home-screen apps a solid status bar in the top bars' colour, `--fs-chrome`. | If upstream renames that token or gives the top bars another colour, the status bar no longer matches (or the blurry haze comes back if the token is gone). No conflict shows. | Check `--fs-chrome` still exists in `src/style/tokens.scss` and is what `.app-header` uses. |
 | **Data kept outside `StorageService`.** Only what goes through `StorageService` syncs (heroes, homebrew, session, hidden sourcebooks). Upstream keeps other things in the browser: options, theme, recent heroes, feature flags. | If upstream moves something players care about out of `StorageService` (or adds new data straight to the browser), it stops syncing between devices without any error. | Check upstream's diff of `src/services/storage/` and new `localStorage` / `localforage` use (`git grep -n "localStorage\.\|localforage"`). |
 | **New ways to connect elsewhere.** We hide Patreon and Warehouse by replacing the Connections section in `settings-modal.tsx`, and the "Local" storage tag in the footer with `.table-build .data-loader .load-states .ant-tag` (`table-gate.scss`). | A new connection setting somewhere else, or a renamed footer class, shows up in our build and confuses players. | Look at Settings and the footer after a merge. |
-| **Upstream's analytics tag.** `table-vite-plugin.ts` removes it from `index.html` by pattern, and puts a do-nothing `gtag` in its place, because upstream calls `gtag` directly (on every hero save). | Not silent: if upstream rewords the tag, the build stops with an error naming the plugin. Update the pattern. If upstream starts calling another analytics function the same way, saves in the table build throw: the browser test catches that. | Run `scripts/table/browser-test.mjs`. |
+| **Upstream's analytics tag.** `table-vite-plugin.ts` removes it from `index.html` by pattern, and puts a do-nothing `gtag` in its place, because upstream calls `gtag` directly (on every hero save). | Not silent: if upstream rewords the tag, the build stops with an error naming the plugin. Update the pattern. If upstream starts calling another analytics function the same way, saves in the table build throw: the browser test catches that. | Run `scripts/fork/browser-test.mjs`. |
 | **How upstream changes heroes in memory.** Live updates go through `DataManager` (`showStoredHero`, `forgetHero`) and the heroes reducer. | If upstream renames `DataManager` or replaces its reducer, the hook needs moving; the type check flags a removed class or method. If upstream keeps more hero copies of its own (like the builder's), edits on them may need the same version check. | Type check; the browser test (live updates both ways). |
 | **Notices outside the app's tree.** `table-notices.tsx` sets antd's `ConfigProvider.config({ holderRender })` to upstream's `AppTheme`, so our notices follow light and dark theme. | If upstream renames `AppTheme`, the type check flags it. If upstream sets `ConfigProvider.config` itself, the two settings overwrite each other. | `git grep -n "ConfigProvider.config"`. |
 | **Upstream's own deploy workflows** (`digitalocean.yml`, `do-registry-cleanup.yml`). | A new upstream workflow would run in our fork and fail (it has none of upstream's secrets). | Check `.github/workflows/` for new files after a merge; disable them in the repo's Actions settings. |
@@ -218,7 +218,7 @@ to get the app to render at phone size - feel free to take a look at it"). If up
    dark theme) and ask whether a PR is welcome, and how he'd want it switched (automatic below 600px,
    or a setting).
 2. If yes, port it to upstream's conventions:
-   - move `src/table/play/` into `src/components/pages/heroes/hero-view/` (or wherever he says);
+   - move `src/fork/play/` into `src/components/pages/heroes/hero-view/` (or wherever he says);
      choose between the two pages inside `HeroViewPage` itself instead of through the route;
    - drop the table-only parts: the `forgesteel-table-full-sheet` key becomes an upstream option;
    - replace copied logic with shared helpers: export the ability-card cost calculation and the

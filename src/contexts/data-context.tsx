@@ -19,7 +19,7 @@ interface DataManagerDispatchers {
 }
 
 export class DataManager {
-	static current: DataManager | null = null; // FORK: table sync (src/table/firebase) shows changes made elsewhere through this
+	static current: DataManager | null = null; // FORK: table sync (src/fork/firebase) shows changes made elsewhere through this
 
 	private readonly dataService: DataService;
 	private readonly optionsDispatch: ActionDispatch<[ ReducerAction<Options> ]>;

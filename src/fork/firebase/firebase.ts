@@ -1,8 +1,8 @@
-import { TableConfig } from '@/table/table-config';
+import { TableConfig } from '@/fork/table-config';
 
 // The Firebase SDK is loaded on demand, so it stays out of the main bundle (and out of upstream's
 // local-only build entirely). The web config is a public identifier, not a secret: access control lives
-// in the Firestore security rules (src/table/firebase/firestore.rules).
+// in the Firestore security rules (src/fork/firebase/firestore.rules).
 
 export interface FirebaseHandles {
 	auth: import('firebase/auth').Auth;

@@ -4,8 +4,8 @@ import { StorageService } from '@/services/storage/storage-service';
 import { WarehouseService } from '@/services/storage/warehouse-service';
 
 // FORK: table storage
-import { FirebaseStorageService } from '@/table/firebase/firebase-storage-service';
-import { TableConfig } from '@/table/table-config';
+import { FirebaseStorageService } from '@/fork/firebase/firebase-storage-service';
+import { TableConfig } from '@/fork/table-config';
 
 export class StorageServiceFactory {
 	static fromConnectionSettings = (settings: ConnectionSettings): StorageService => {

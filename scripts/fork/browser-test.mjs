@@ -2,7 +2,7 @@
 // browser, use the real app in table mode against the Firebase emulators: sign-in, saving, pinning,
 // live updates both ways, unpinning. Screenshots go to the folder given as the first argument.
 // Needs Java 21 (for the emulators) and Chrome. Run from the repository root:
-//   npx firebase-tools emulators:exec --only firestore,auth --project demo-table "node scripts/table/browser-test.mjs /tmp/shots"
+//   npx firebase-tools emulators:exec --only firestore,auth --project demo-table "node scripts/fork/browser-test.mjs /tmp/shots"
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';

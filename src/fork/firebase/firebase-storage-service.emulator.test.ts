@@ -1,13 +1,13 @@
-import type { FirebaseStorageService, HeroDisplay } from '@/table/firebase/firebase-storage-service';
-import type { TableRole, TableUser } from '@/table/table-auth';
+import type { FirebaseStorageService, HeroDisplay } from '@/fork/firebase/firebase-storage-service';
+import type { TableRole, TableUser } from '@/fork/table-auth';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FactoryLogic } from '@/logic/factory-logic';
-import type { FirebaseHandles } from '@/table/firebase/firebase';
+import type { FirebaseHandles } from '@/fork/firebase/firebase';
 import type { Hero } from '@/models/hero';
 
 // End-to-end tests of the storage service against the real security rules, on the Firebase emulators.
 // Skipped in a normal test run. Run them with:
-//   npx firebase-tools emulators:exec --only firestore,auth --project demo-table "npx vitest run src/table"
+//   npx firebase-tools emulators:exec --only firestore,auth --project demo-table "npx vitest run src/fork"
 
 const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST;
 const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST;
@@ -23,7 +23,7 @@ const notices = vi.hoisted(() => ({
 }));
 const current = vi.hoisted(() => ({ handles: null as unknown, user: null as unknown }));
 
-vi.mock('@/table/table-notices', () => ({
+vi.mock('@/fork/table-notices', () => ({
 	TableNotices: {
 		changedElsewhere: (name: string) => notices.changedElsewhere.push(name),
 		conflictCopySaved: (name: string) => notices.conflictCopySaved.push(name),
@@ -35,8 +35,8 @@ vi.mock('@/table/table-notices', () => ({
 }));
 // The service shows outside changes through upstream's DataManager; each test device gets its own display
 vi.mock('@/contexts/data-context', () => ({ DataManager: { current: null } }));
-vi.mock('@/table/firebase/firebase', () => ({ getFirebase: async () => current.handles }));
-vi.mock('@/table/table-auth', () => ({ TableAuth: { get currentUser() { return current.user; } } }));
+vi.mock('@/fork/firebase/firebase', () => ({ getFirebase: async () => current.handles }));
+vi.mock('@/fork/table-auth', () => ({ TableAuth: { get currentUser() { return current.user; } } }));
 
 const adminFetch = (path: string, init: RequestInit = {}) =>
 	fetch(`http://${FIRESTORE_HOST}/v1/projects/${PROJECT}/databases/(default)/documents/${path}`, {
@@ -97,7 +97,7 @@ const openDevice = async (email: string, role: TableRole = 'player', name: strin
 	current.handles = handles;
 	current.user = tableUser;
 
-	const { FirebaseStorageService } = await import('@/table/firebase/firebase-storage-service');
+	const { FirebaseStorageService } = await import('@/fork/firebase/firebase-storage-service');
 	const service: FirebaseStorageService = new FirebaseStorageService();
 	await service.initialize();
 	const display = makeDisplay([]);

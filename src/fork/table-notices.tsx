@@ -1,6 +1,6 @@
 import { Button, ConfigProvider, message, notification } from 'antd';
 import { AppTheme } from '@/components/main/app-theme';
-import { TableConfig } from '@/table/table-config';
+import { TableConfig } from '@/fork/table-config';
 
 // Sync notices raised outside React (by the storage service). Most stay up until dismissed,
 // because each one means the player has to do something.

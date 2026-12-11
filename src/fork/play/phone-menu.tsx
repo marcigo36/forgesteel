@@ -4,7 +4,7 @@ import { DangerButton } from '@/components/controls/danger-button/danger-button'
 import { Hero } from '@/models/hero';
 import { HeroLogic } from '@/logic/hero-logic';
 import { HeroModalType } from '@/enums/hero-modal-type';
-import { getPinnedOwner } from '@/table/play/phone-layout';
+import { getPinnedOwner } from '@/fork/play/phone-layout';
 
 interface Props {
 	hero: Hero;

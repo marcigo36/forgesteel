@@ -1,6 +1,6 @@
-import { BLOB_FORMAT, BlobCodec } from '@/table/firebase/blob-codec';
-import { FirebaseHandles, getFirebase } from '@/table/firebase/firebase';
-import { TableAuth, TableUser } from '@/table/table-auth';
+import { BLOB_FORMAT, BlobCodec } from '@/fork/firebase/blob-codec';
+import { FirebaseHandles, getFirebase } from '@/fork/firebase/firebase';
+import { TableAuth, TableUser } from '@/fork/table-auth';
 import { DataManager } from '@/contexts/data-context';
 import { Hero } from '@/models/hero';
 import { HeroUpdateLogic } from '@/logic/update/hero-update-logic';
@@ -9,7 +9,7 @@ import { Sourcebook } from '@/models/sourcebook';
 import { SourcebookData } from '@/data/sourcebook-data';
 import { SourcebookLogic } from '@/logic/sourcebook-logic';
 import { StorageService } from '@/services/storage/storage-service';
-import { TableNotices } from '@/table/table-notices';
+import { TableNotices } from '@/fork/table-notices';
 import { UpdateLogic } from '@/logic/update/update-logic';
 import { Utils } from '@/utils/utils';
 

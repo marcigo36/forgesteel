@@ -1,5 +1,5 @@
 import { Alert, Flex, Spin, Switch, message } from 'antd';
-import { FirebaseStorageService, TableHeroSummary } from '@/table/firebase/firebase-storage-service';
+import { FirebaseStorageService, TableHeroSummary } from '@/fork/firebase/firebase-storage-service';
 import { useEffect, useState } from 'react';
 import { HeaderText } from '@/components/controls/header-text/header-text';
 

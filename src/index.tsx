@@ -11,7 +11,7 @@ import { registerSW } from 'virtual:pwa-register';
 
 // FORK: sign-in gate (the indent rule is off so the gate can wrap the loader without re-indenting upstream's JSX)
 /* eslint-disable @stylistic/indent */
-import { TableGate } from '@/table/components/table-gate';
+import { TableGate } from '@/fork/components/table-gate';
 
 import './style/index.scss';
 

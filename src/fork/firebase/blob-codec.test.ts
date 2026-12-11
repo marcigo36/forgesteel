@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { BlobCodec } from '@/table/firebase/blob-codec';
+import { BlobCodec } from '@/fork/firebase/blob-codec';
 
 describe('BlobCodec', () => {
 	test('round-trips JSON values', () => {

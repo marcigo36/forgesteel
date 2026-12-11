@@ -1,5 +1,5 @@
-import { FirebaseStorageService } from '@/table/firebase/firebase-storage-service';
-import { TableConfig } from '@/table/table-config';
+import { FirebaseStorageService } from '@/fork/firebase/firebase-storage-service';
+import { TableConfig } from '@/fork/table-config';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useState } from 'react';
 

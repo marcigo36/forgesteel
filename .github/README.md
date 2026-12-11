@@ -28,7 +28,7 @@
 - **Heroes on every device.** Sign in with Google; heroes, homebrew and sessions sync, and keep working offline.
 - **A sheet made for phones.** Stamina and resources up top, abilities a tap away. Tablets and desktops keep the original.
 - **Tools for the Director.** The DM can open, edit and pin any player's hero, and both sides see changes live.
-- **Close to the original.** Our code lives in `src/table/`, so new versions of Forge Steel merge in cleanly.
+- **Close to the original.** Our code lives in `src/fork/`, so new versions of Forge Steel merge in cleanly.
 
 <p align="center">
   <img src="readme/phone-actions.png" width="30%" alt="Phone sheet: abilities">

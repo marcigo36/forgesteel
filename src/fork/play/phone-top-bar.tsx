@@ -3,7 +3,7 @@ import { Button } from 'antd';
 import { Hero } from '@/models/hero';
 import { HeroLogic } from '@/logic/hero-logic';
 import { HeroToken } from '@/components/panels/token/token';
-import { getPinnedOwner } from '@/table/play/phone-layout';
+import { getPinnedOwner } from '@/fork/play/phone-layout';
 
 interface Props {
 	hero: Hero;
