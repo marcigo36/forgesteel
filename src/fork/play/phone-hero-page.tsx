@@ -1,4 +1,4 @@
-import { ComponentProps, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { ComponentProps, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PhoneAbilityGroup, useAbilityGroups } from '@/fork/play/phone-abilities';
 import { ProfileOutlined, TeamOutlined, ThunderboltOutlined, UserOutlined } from '@ant-design/icons';
 import { ChoicesPanel } from '@/components/panels/hero/choices/choices-panel';
@@ -26,6 +26,9 @@ type Props = ComponentProps<typeof HeroViewPage> & {
 
 type PhoneTab = 'actions' | 'hero' | 'features' | 'retinue';
 
+// How much shorter the vitals get when shrunk: keep in step with the --collapse sums in the styles
+const VITALS_SHRINK = 25;
+
 interface Jump {
 	key: string;
 	label: string;
@@ -46,8 +49,10 @@ export const PhoneHeroPage = (props: Props) => {
 	const tab: PhoneTab = (chosenTab === 'retinue' && !hasRetinue) ? 'actions' : chosenTab;
 	const [ menuOpen, setMenuOpen ] = useState<boolean>(false);
 	const [ activeJump, setActiveJump ] = useState<string | null>(null);
-	const [ condensed, setCondensed ] = useState<boolean>(false);
+	const pageRef = useRef<HTMLDivElement>(null);
+	const vitalsRef = useRef<HTMLDivElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
+	const collapseRef = useRef<number>(0);
 	useTitle(hero?.name || 'Unnamed Hero');
 
 	const recentID = hero?.id;
@@ -59,20 +64,43 @@ export const PhoneHeroPage = (props: Props) => {
 
 	const groups = useAbilityGroups(hero, props.sourcebooks);
 
-	// Highlights the jump chip for the section at the top of the scroll
+	// The vitals float over the list, which starts below them behind a spacer as tall as the full
+	// vitals. They shrink as the list scrolls, by exactly as much as it scrolls (VITALS_SHRINK), so
+	// their bottom edge stays on the list's first row and nothing below them ever moves on its own
+	const setCollapse = (collapse: number) => {
+		collapseRef.current = collapse;
+		pageRef.current?.style.setProperty('--collapse', String(collapse));
+	};
+
+	// The spacer's height: the vitals' full height, whatever they currently show (conditions, say)
+	const hasHero = hero !== undefined;
+	useLayoutEffect(() => {
+		const vitals = vitalsRef.current;
+		if (!vitals) {
+			return;
+		}
+		const measure = () => {
+			const full = Math.round(vitals.getBoundingClientRect().height + (VITALS_SHRINK * collapseRef.current));
+			pageRef.current?.style.setProperty('--vitals-height', `${full}px`);
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(vitals);
+		return () => observer.disconnect();
+	}, [ heroID, hasHero ]);
+
+	// The vitals' height once fully shrunk, which is where the list's visible part starts
+	const getVitalsShrunkHeight = () => (vitalsRef.current?.getBoundingClientRect().height ?? 0) - (VITALS_SHRINK * (1 - collapseRef.current));
+
+	// Shrinks the vitals, and highlights the jump chip for the section at the top of the scroll
 	const onScroll = () => {
 		const content = contentRef.current;
 		if (!content) {
 			return;
 		}
-		// Once the player scrolls into the list, the vitals shrink to one line to give it room
-		// (with a gap between the two thresholds, so a list that only just scrolls can't flicker)
-		if (content.scrollTop > 40) {
-			setCondensed(true);
-		} else if (content.scrollTop < 4) {
-			setCondensed(false);
-		}
-		const top = content.getBoundingClientRect().top + 48;
+		setCollapse(Math.max(0, Math.min(1, content.scrollTop / VITALS_SHRINK)));
+		const chips = content.querySelector<HTMLElement>('.phone-jumps')?.offsetHeight ?? 0;
+		const top = content.getBoundingClientRect().top + getVitalsShrunkHeight() + chips;
 		const sections = [ ...content.querySelectorAll<HTMLElement>('[data-section]') ];
 		const current = sections.filter(s => s.getBoundingClientRect().top <= top).pop() ?? sections[0];
 		setActiveJump(current?.dataset.section ?? null);
@@ -81,7 +109,7 @@ export const PhoneHeroPage = (props: Props) => {
 	useEffect(() => {
 		contentRef.current?.scrollTo({ top: 0 });
 		setActiveJump(null);
-		setCondensed(false);
+		setCollapse(0);
 	}, [ tab ]);
 
 	// Keeps the highlighted jump chip visible in its own sideways-scrolling row. This scrolls the row
@@ -108,9 +136,9 @@ export const PhoneHeroPage = (props: Props) => {
 		const content = contentRef.current;
 		const target = content?.querySelector<HTMLElement>(`[data-section='${key}']`);
 		if (content && target) {
-			// Lands the section title just under the sticky chip row
+			// Lands the section title just under the shrunk vitals and the sticky chip row
 			const chips = content.querySelector<HTMLElement>('.phone-jumps')?.offsetHeight ?? 0;
-			const top = content.scrollTop + target.getBoundingClientRect().top - content.getBoundingClientRect().top - chips;
+			const top = content.scrollTop + target.getBoundingClientRect().top - content.getBoundingClientRect().top - getVitalsShrunkHeight() - chips;
 			content.scrollTo({ top: top, behavior: 'smooth' });
 		}
 	};
@@ -217,11 +245,16 @@ export const PhoneHeroPage = (props: Props) => {
 
 	return (
 		<ErrorBoundary>
-			<div className={condensed ? 'phone-hero-page condensed' : 'phone-hero-page'}>
+			<div className='phone-hero-page' ref={pageRef}>
 				<PhoneTopBar hero={hero} onBack={() => navigation.goToHeroList(hero.folder)} onMenu={() => setMenuOpen(true)} />
-				<PhoneVitals hero={hero} onShowState={type => props.showHeroState(hero, type)} />
-				<div className='phone-content' ref={contentRef} onScroll={onScroll}>
-					<ErrorBoundary>{content}</ErrorBoundary>
+				<div className='phone-body'>
+					<div className='phone-vitals-float' ref={vitalsRef}>
+						<PhoneVitals hero={hero} onShowState={type => props.showHeroState(hero, type)} />
+					</div>
+					<div className='phone-content' ref={contentRef} onScroll={onScroll}>
+						<div className='phone-vitals-spacer' />
+						<ErrorBoundary>{content}</ErrorBoundary>
+					</div>
 				</div>
 				{tabBar}
 				<PhoneMenu

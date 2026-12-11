@@ -4,6 +4,8 @@
 $tap: 44px;
 
 .phone-hero-page {
+	// 0 with the vitals full, 1 once shrunk; set from the list's scroll
+	--collapse: 0;
 	height: 100%;
 	display: flex;
 	flex-direction: column;
@@ -61,9 +63,31 @@ $tap: 44px;
 
 	// #region Vitals
 
+	// The list scrolls under the vitals, which shrink as it does. Every size that changes below
+	// shrinks in step with --collapse, by VITALS_SHRINK (25px) in all: 4px of padding here, and in
+	// the stamina tile 8px of padding, 6px of value line and 7px of bar
+	.phone-body {
+		flex: 1 1 0;
+		min-height: 0;
+		position: relative;
+	}
+
+	.phone-vitals-float {
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		z-index: 3;
+		background: var(--fs-canvas);
+		border-bottom: 1px solid color-mix(in srgb, var(--fs-card-outline) calc(var(--collapse) * 100%), transparent);
+	}
+
+	.phone-vitals-spacer {
+		height: var(--vitals-height, 0px);
+	}
+
 	.phone-vitals {
-		flex: 0 0 auto;
-		padding: 8px 8px 0 8px;
+		padding: calc(8px - 4px * var(--collapse)) 8px 6px 8px;
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
@@ -76,8 +100,7 @@ $tap: 44px;
 		.phone-vital {
 			flex: 1 1 0;
 			min-width: 0;
-			min-height: 52px;
-			padding: 6px 4px;
+			padding: calc(6px - 4px * var(--collapse)) 4px;
 			border: 1px solid var(--fs-card-outline);
 			border-radius: 10px;
 			background: var(--fs-surface-raised);
@@ -102,11 +125,18 @@ $tap: 44px;
 				overflow: hidden;
 				text-overflow: ellipsis;
 				max-width: 100%;
+				line-height: 14px;
 			}
 
 			.phone-vital-value {
-				font-size: 20px;
-				line-height: 24px;
+				font-size: calc(20px - 4px * var(--collapse));
+				line-height: calc(24px - 6px * var(--collapse));
+				// A fixed height: the smaller "/max" text would otherwise stretch the line by an
+				// amount that doesn't shrink evenly
+				height: calc(24px - 6px * var(--collapse));
+				display: flex;
+				align-items: baseline;
+				justify-content: center;
 				font-weight: 600;
 				color: var(--fs-text-strong);
 				white-space: nowrap;
@@ -129,9 +159,10 @@ $tap: 44px;
 			}
 
 			.phone-stamina-bar {
-				margin-top: 3px;
+				margin-top: calc(3px * (1 - var(--collapse)));
 				width: 80%;
-				height: 4px;
+				height: calc(4px * (1 - var(--collapse)));
+				opacity: calc(1 - var(--collapse));
 				border-radius: 2px;
 				background: var(--fs-surface-sunken);
 				overflow: hidden;
@@ -194,57 +225,12 @@ $tap: 44px;
 		}
 	}
 
-	&.condensed .phone-vitals {
-		padding-top: 4px;
-		padding-bottom: 6px;
-		border-bottom: 1px solid var(--fs-card-outline);
-
-		.phone-vital {
-			min-height: 34px;
-			padding: 2px 4px;
-			flex-direction: row;
-			gap: 4px;
-
-			.phone-vital-label {
-				display: none;
-			}
-
-			.phone-vital-value {
-				font-size: 16px;
-				line-height: 20px;
-			}
-
-			.phone-stamina-bar {
-				display: none;
-			}
-		}
-
-		// Condensed, the value alone has to say what it is
-		.phone-vital::before {
-			content: attr(data-short);
-			font-size: 10px;
-			font-weight: 600;
-			letter-spacing: 0.5px;
-			text-transform: uppercase;
-			color: var(--fs-text-muted);
-		}
-
-		.phone-conditions .ant-tag {
-			line-height: 20px;
-			font-size: 12px;
-		}
-	}
-
-	.phone-vital {
-		transition: min-height 120ms ease-out;
-	}
-
 	// #endregion
 
 	// #region Content
 
 	.phone-content {
-		flex: 1 1 0;
+		height: 100%;
 		overflow-x: hidden;
 		overflow-y: auto;
 		overscroll-behavior: contain;
@@ -253,7 +239,8 @@ $tap: 44px;
 
 		.phone-jumps {
 			position: sticky;
-			top: 0;
+			// Just under the fully shrunk vitals
+			top: calc(var(--vitals-height, 25px) - 25px);
 			z-index: 2;
 			margin: 0 -8px;
 			padding: 8px;
