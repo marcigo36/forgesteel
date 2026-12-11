@@ -32,6 +32,7 @@ import './health-panel.scss';
 
 interface HeroProps {
 	hero: Hero;
+	initialPage?: 'stamina' | 'recoveries'; // FORK: which side the window opens on
 	showEncounterControls: boolean;
 	encounterConditions?: ExtractedCondition[];
 	onChange?: (hero: Hero) => void;
@@ -160,6 +161,7 @@ export const HeroHealthPanel = (props: HeroProps) => {
 
 	return (
 		<HealthPanel
+			initialPage={props.initialPage} // FORK: which side the window opens on
 			mode={props.onChange ? PanelMode.Full : PanelMode.Compact}
 			showToggles={props.showEncounterControls}
 			stamina={
@@ -533,6 +535,7 @@ export const MinionGroupHealthPanel = (props: MinionGroupProps) => {
 };
 
 interface Props {
+	initialPage?: 'stamina' | 'recoveries'; // FORK: which side the window opens on
 	mode: PanelMode;
 	showToggles: boolean;
 	stamina?: {
@@ -581,7 +584,7 @@ interface Props {
 }
 
 const HealthPanel = (props: Props) => {
-	const [ page, setPage ] = useState<string>(!props.stamina && props.recoveries ? 'recoveries' : 'stamina');
+	const [ page, setPage ] = useState<string>(props.recoveries && (!props.stamina || props.initialPage === 'recoveries') ? 'recoveries' : 'stamina'); // FORK: or initialPage
 	const [ damageValue, setDamageValue ] = useState<number>(0);
 
 	const takeDamage = () => {

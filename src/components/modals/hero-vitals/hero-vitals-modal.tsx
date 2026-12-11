@@ -9,6 +9,7 @@ import './hero-vitals-modal.scss';
 
 interface Props {
 	hero: Hero;
+	initialPage?: 'stamina' | 'recoveries'; // FORK: which side the window opens on
 	showEncounterControls: boolean;
 	encounterConditions?: ExtractedCondition[];
 	onClose: () => void;
@@ -29,6 +30,7 @@ export const HeroVitalsModal = (props: Props) => {
 				<div className='hero-vitals-modal'>
 					<HeroHealthPanel
 						hero={hero}
+						initialPage={props.initialPage} // FORK: which side the window opens on
 						showEncounterControls={props.showEncounterControls}
 						encounterConditions={props.encounterConditions}
 						onChange={onChange}

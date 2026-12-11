@@ -34,6 +34,7 @@ Changes to upstream's own files are kept to a few lines, each marked `FORK:`
 | `src/index.tsx` | Wraps the data loader in `TableGate` (sign-in and allowlist). Turns off the indent lint rule for the file so upstream's JSX needn't be re-indented. |
 | `src/components/modals/settings/settings-modal.tsx` | The Connections section (Patreon / Warehouse) becomes an Account section with sign-out. |
 | `vite.config.ts` | `base` from `FORGESTEEL_BASE`; manifest and service worker paths made relative so the app works under `/forgesteel/`; adds `tableVitePlugin` (removes upstream's analytics tag from our build). |
+| `src/enums/hero-modal-type.ts`, `src/hooks/use-modals.tsx`, `src/components/modals/hero-vitals/hero-vitals-modal.tsx`, `src/components/panels/health/health-panel.tsx` | A `Recoveries` window type that opens the Vitals window on its Recoveries side, passed down as an optional `initialPage`; the phone sheet's recoveries tile uses it. |
 | `src/components/main/app-routes.tsx` | The hero view route loads `TableHeroViewPage`, which shows our phone hero sheet at 600px and narrower and upstream's `HeroViewPage` otherwise. |
 | `src/contexts/data-context.tsx` | `DataManager.current`, plus `showStoredHero` and `forgetHero`: lets the storage service show heroes changed elsewhere (another device, the director) and pinned or unpinned heroes, without saving them again. |
 | `package.json`, `package-lock.json` | Adds the `firebase` dependency. |

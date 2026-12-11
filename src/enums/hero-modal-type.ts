@@ -1,6 +1,7 @@
 export enum HeroModalType {
 	Resources = 'Resources',
 	Vitals = 'Vitals',
+	Recoveries = 'Recoveries', // FORK: the Vitals window, opened on Recoveries
 	Inventory = 'Inventory',
 	Projects = 'Projects',
 	Titles = 'Titles',

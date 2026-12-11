@@ -24,6 +24,8 @@ export const PhoneVitals = (props: Props) => {
 	const conditions = hero.state.conditions;
 
 	const showVitals = () => props.onShowState(HeroModalType.Vitals);
+	// The same Vitals window, opened on its Recoveries side (HeroModalType.Recoveries is ours)
+	const showRecoveries = () => props.onShowState(HeroModalType.Recoveries);
 	const showResources = () => props.onShowState(HeroModalType.Resources);
 
 	const staminaTone = (state === 'dying' || state === 'dead') ? 'danger' : (state === 'winded' ? 'warning' : '');
@@ -61,7 +63,7 @@ export const PhoneVitals = (props: Props) => {
 					</div>
 					<div className='phone-stamina-bar'><div style={{ width: `${staminaPercent}%` }} /></div>
 				</button>
-				<button type='button' className='phone-vital' onClick={showVitals}>
+				<button type='button' className='phone-vital' onClick={showRecoveries}>
 					<div className='phone-vital-label'>Recov.</div>
 					<div className='phone-vital-value'>{recoveries}<span className='phone-vital-max'>/{recoveriesMax}</span></div>
 				</button>

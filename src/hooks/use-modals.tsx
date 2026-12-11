@@ -277,9 +277,11 @@ export const useModals = (props: Props) => {
 				);
 				break;
 			case HeroModalType.Vitals:
+			case HeroModalType.Recoveries: // FORK: the Vitals window, opened on Recoveries
 				setDrawer(
 					<HeroVitalsModal
 						hero={hero}
+						initialPage={type === HeroModalType.Recoveries ? 'recoveries' : undefined} // FORK: opened on Recoveries
 						showEncounterControls={false}
 						onClose={() => setDrawer(null)}
 						onChange={persistHero}
