@@ -208,6 +208,7 @@ export const PhoneHeroPage = (props: Props) => {
 			sourcebooks={props.sourcebooks}
 			onSelectCharacteristic={ch => props.showCharacteristic(ch, hero)}
 			onShowState={type => props.showHeroState(hero, type)}
+			onShowReference={page => props.showHeroReference(hero, page)}
 		/>
 	);
 

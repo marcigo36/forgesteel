@@ -9,6 +9,7 @@ import { HeroModalType } from '@/enums/hero-modal-type';
 import { RollModifierMarker } from '@/components/controls/roll-modifier-marker/roll-modifier-marker';
 import { RollModifierPanel } from '@/components/panels/roll-modifier-panel/roll-modifier-panel';
 import { RollType } from '@/enums/roll-type';
+import { RulesPage } from '@/enums/rules-page';
 import { Sourcebook } from '@/models/sourcebook';
 import { StatsRow } from '@/components/panels/stats-row/stats-row';
 
@@ -17,6 +18,7 @@ interface Props {
 	sourcebooks: Sourcebook[];
 	onSelectCharacteristic: (characteristic: Characteristic) => void;
 	onShowState: (type: HeroModalType) => void;
+	onShowReference: (page: RulesPage) => void;
 }
 
 const characteristics = [ Characteristic.Might, Characteristic.Agility, Characteristic.Reason, Characteristic.Intuition, Characteristic.Presence ];
@@ -95,20 +97,22 @@ export const PhoneHeroDetails = (props: Props) => {
 				{speed.modes.length > 0 ? <div className='ds-text dimmed-text'>Speed: {FormatLogic.getSpeedModes(speed.modes).toLowerCase()}</div> : null}
 			</section>
 			<section className='phone-section' data-section='skills'>
-				<HeaderText className='phone-section-title'>Skills</HeaderText>
-				{
-					skills.length === 0 ?
-						<div className='ds-text dimmed-text'>None</div>
-						:
-						[ ...skillGroups.entries() ].map(([ list, names ]) => (
-							<div key={list} className='phone-tag-group'>
-								<div className='phone-tag-group-label'>{list}</div>
-								<Flex wrap={true} gap={4}>{names.map(n => <Tag key={n} variant='filled'>{n}</Tag>)}</Flex>
-							</div>
-						))
-				}
-				<div className='phone-tag-group'>
-					<div className='phone-tag-group-label'>Languages</div>
+				<div className='clickable' onClick={() => props.onShowReference(RulesPage.Skills)}>
+					<HeaderText className='phone-section-title'>Skills ›</HeaderText>
+					{
+						skills.length === 0 ?
+							<div className='ds-text dimmed-text'>None</div>
+							:
+							[ ...skillGroups.entries() ].map(([ list, names ]) => (
+								<div key={list} className='phone-tag-group'>
+									<div className='phone-tag-group-label'>{list}</div>
+									<Flex wrap={true} gap={4}>{names.map(n => <Tag key={n} variant='filled'>{n}</Tag>)}</Flex>
+								</div>
+							))
+					}
+				</div>
+				<div className='phone-tag-group clickable' onClick={() => props.onShowReference(RulesPage.Languages)}>
+					<div className='phone-tag-group-label'>Languages ›</div>
 					<Flex wrap={true} gap={4}>{languages.length > 0 ? languages.map(l => <Tag key={l.name} variant='filled'>{l.name}</Tag>) : <span className='ds-text dimmed-text'>None</span>}</Flex>
 				</div>
 				{
