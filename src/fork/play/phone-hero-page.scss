@@ -229,11 +229,31 @@ $tap: 44px;
 
 	// #region Content
 
-	.phone-content {
+	// The tabs' pages side by side: a sideways swipe snaps to the next one, one page at a time
+	.phone-pager {
 		height: 100%;
+		display: flex;
+		overflow-x: auto;
+		overflow-y: hidden;
+		scroll-snap-type: x mandatory;
+		overscroll-behavior-x: contain;
+		scrollbar-width: none;
+
+		&::-webkit-scrollbar {
+			display: none;
+		}
+	}
+
+	.phone-content {
+		flex: 0 0 100%;
+		box-sizing: border-box;
+		height: 100%;
+		scroll-snap-align: start;
+		scroll-snap-stop: always;
 		overflow-x: hidden;
 		overflow-y: auto;
-		overscroll-behavior: contain;
+		// Up and down only: sideways swipes have to reach the pager
+		overscroll-behavior-y: contain;
 		padding: 0 8px 16px 8px;
 		position: relative;
 
@@ -247,6 +267,8 @@ $tap: 44px;
 			display: flex;
 			gap: 6px;
 			overflow-x: auto;
+			// Swiping the chips to their end mustn't carry on into the next tab
+			overscroll-behavior-x: contain;
 			scrollbar-width: none;
 			background: var(--fs-canvas);
 

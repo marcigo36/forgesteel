@@ -43,15 +43,18 @@ export const PhoneHeroPage = (props: Props) => {
 	const { heroID } = useParams<{ heroID: string }>();
 	const heroes = useHeroes();
 	const hero = useMemo(() => heroes.find(h => h.id === heroID), [ heroID, heroes ]);
-	const [ chosenTab, setTab ] = useState<PhoneTab>('actions');
 	const hasRetinue = !!hero && (HeroLogic.getCompanions(hero).length + HeroLogic.getFollowers(hero).length + HeroLogic.getRetainers(hero).length + HeroLogic.getSummons(hero).length + HeroLogic.getFixtures(hero).length) > 0;
-	// The retinue can go while its tab is open (changed on another device, say): show Actions then
-	const tab: PhoneTab = (chosenTab === 'retinue' && !hasRetinue) ? 'actions' : chosenTab;
+	const tabKeys: PhoneTab[] = hasRetinue ? [ 'actions', 'hero', 'features', 'retinue' ] : [ 'actions', 'hero', 'features' ];
+	// The tabs are pages side by side in a sideways pager, so a swipe moves to the next one.
+	// The pager's position says which is showing (the retinue can go while its tab is open)
+	const [ pageIndex, setPageIndex ] = useState<number>(0);
+	const tab = tabKeys[Math.min(pageIndex, tabKeys.length - 1)];
 	const [ menuOpen, setMenuOpen ] = useState<boolean>(false);
 	const [ activeJump, setActiveJump ] = useState<string | null>(null);
 	const pageRef = useRef<HTMLDivElement>(null);
 	const vitalsRef = useRef<HTMLDivElement>(null);
-	const contentRef = useRef<HTMLDivElement>(null);
+	const pagerRef = useRef<HTMLDivElement>(null);
+	const listRefs = useRef<Partial<Record<PhoneTab, HTMLDivElement | null>>>({});
 	const collapseRef = useRef<number>(0);
 	useTitle(hero?.name || 'Unnamed Hero');
 
@@ -92,13 +95,44 @@ export const PhoneHeroPage = (props: Props) => {
 	// The vitals' height once fully shrunk, which is where the list's visible part starts
 	const getVitalsShrunkHeight = () => (vitalsRef.current?.getBoundingClientRect().height ?? 0) - (VITALS_SHRINK * (1 - collapseRef.current));
 
-	// Shrinks the vitals, and highlights the jump chip for the section at the top of the scroll
-	const onScroll = () => {
-		const content = contentRef.current;
-		if (!content) {
+	// Each tab's list has its own scroll, so its own amount of shrink. Mid-swipe, the vitals blend
+	// the two pages' amounts by how far the swipe has got
+	const getListCollapse = (key: PhoneTab | undefined) => {
+		const list = key ? listRefs.current[key] : null;
+		return list ? Math.max(0, Math.min(1, list.scrollTop / VITALS_SHRINK)) : 0;
+	};
+
+	const updateCollapse = () => {
+		const pager = pagerRef.current;
+		if (!pager || !pager.clientWidth) {
 			return;
 		}
-		setCollapse(Math.max(0, Math.min(1, content.scrollTop / VITALS_SHRINK)));
+		const position = Math.max(0, pager.scrollLeft / pager.clientWidth);
+		const left = Math.floor(position);
+		const from = getListCollapse(tabKeys[left]);
+		const to = tabKeys[left + 1] ? getListCollapse(tabKeys[left + 1]) : from;
+		setCollapse(from + ((to - from) * (position - left)));
+	};
+
+	const onPagerScroll = () => {
+		const pager = pagerRef.current;
+		if (!pager || !pager.clientWidth) {
+			return;
+		}
+		updateCollapse();
+		const index = Math.min(tabKeys.length - 1, Math.max(0, Math.round(pager.scrollLeft / pager.clientWidth)));
+		if (index !== pageIndex) {
+			setPageIndex(index);
+		}
+	};
+
+	// Shrinks the vitals, and highlights the jump chip for the section at the top of the scroll
+	const onListScroll = (key: PhoneTab) => {
+		updateCollapse();
+		const content = listRefs.current[key];
+		if (key !== 'actions' || !content) {
+			return;
+		}
 		const chips = content.querySelector<HTMLElement>('.phone-jumps')?.offsetHeight ?? 0;
 		const top = content.getBoundingClientRect().top + getVitalsShrunkHeight() + chips;
 		const sections = [ ...content.querySelectorAll<HTMLElement>('[data-section]') ];
@@ -106,16 +140,19 @@ export const PhoneHeroPage = (props: Props) => {
 		setActiveJump(current?.dataset.section ?? null);
 	};
 
+	// Another hero starts on its first tab, at the top
 	useEffect(() => {
-		contentRef.current?.scrollTo({ top: 0 });
+		pagerRef.current?.scrollTo({ left: 0 });
+		Object.values(listRefs.current).forEach(list => list?.scrollTo({ top: 0 }));
+		setPageIndex(0);
 		setActiveJump(null);
 		setCollapse(0);
-	}, [ tab ]);
+	}, [ heroID ]);
 
 	// Keeps the highlighted jump chip visible in its own sideways-scrolling row. This scrolls the row
 	// only: scrollIntoView would also scroll the list, and cancel a jump that is under way
 	useEffect(() => {
-		const row = contentRef.current?.querySelector<HTMLElement>('.phone-jumps');
+		const row = listRefs.current.actions?.querySelector<HTMLElement>('.phone-jumps');
 		const chip = row?.querySelector<HTMLElement>('.phone-jump.active');
 		if (!row || !chip) {
 			return;
@@ -133,7 +170,7 @@ export const PhoneHeroPage = (props: Props) => {
 	}
 
 	const jumpTo = (key: string) => {
-		const content = contentRef.current;
+		const content = listRefs.current.actions;
 		const target = content?.querySelector<HTMLElement>(`[data-section='${key}']`);
 		if (content && target) {
 			// Lands the section title just under the shrunk vitals and the sticky chip row
@@ -206,35 +243,32 @@ export const PhoneHeroPage = (props: Props) => {
 		</section>
 		: null;
 
-	let content: ReactNode = null;
-	switch (tab) {
-		case 'actions':
-			content = <>{getJumps(abilityJumps)}{abilitySections}</>;
-			break;
-		case 'hero':
-			content = <>{details}{choices}</>;
-			break;
-		case 'features':
-			content = features;
-			break;
-		case 'retinue':
-			content = retinue;
-			break;
-	}
+	const pages: Record<PhoneTab, ReactNode> = {
+		actions: <>{getJumps(abilityJumps)}{abilitySections}</>,
+		hero: <>{details}{choices}</>,
+		features: features,
+		retinue: retinue
+	};
 
-	const tabs: { key: PhoneTab, label: string, icon: ReactNode }[] = [
-		{ key: 'actions', label: 'Actions', icon: <ThunderboltOutlined /> },
-		{ key: 'hero', label: 'Hero', icon: <UserOutlined /> },
-		{ key: 'features', label: 'Features', icon: <ProfileOutlined /> }
-	];
-	if (retinue) {
-		tabs.push({ key: 'retinue', label: 'Retinue', icon: <TeamOutlined /> });
-	}
+	const tabInfo: Record<PhoneTab, { label: string, icon: ReactNode }> = {
+		actions: { label: 'Actions', icon: <ThunderboltOutlined /> },
+		hero: { label: 'Hero', icon: <UserOutlined /> },
+		features: { label: 'Features', icon: <ProfileOutlined /> },
+		retinue: { label: 'Retinue', icon: <TeamOutlined /> }
+	};
+
+	// A tapped tab slides its page in, as a swipe would
+	const showTab = (index: number) => {
+		const pager = pagerRef.current;
+		pager?.scrollTo({ left: index * pager.clientWidth, behavior: 'smooth' });
+	};
+
+	const tabs = tabKeys.map(key => ({ key: key, ...tabInfo[key] }));
 	const tabBar = (
 		<nav className='phone-tab-bar'>
 			{
-				tabs.map(t => (
-					<button type='button' key={t.key} className={t.key === tab ? 'phone-tab active' : 'phone-tab'} onClick={() => setTab(t.key)}>
+				tabs.map((t, n) => (
+					<button type='button' key={t.key} className={t.key === tab ? 'phone-tab active' : 'phone-tab'} onClick={() => showTab(n)}>
 						{t.icon}
 						<span>{t.label}</span>
 					</button>
@@ -251,9 +285,21 @@ export const PhoneHeroPage = (props: Props) => {
 					<div className='phone-vitals-float' ref={vitalsRef}>
 						<PhoneVitals hero={hero} onShowState={type => props.showHeroState(hero, type)} />
 					</div>
-					<div className='phone-content' ref={contentRef} onScroll={onScroll}>
-						<div className='phone-vitals-spacer' />
-						<ErrorBoundary>{content}</ErrorBoundary>
+					<div className='phone-pager' ref={pagerRef} onScroll={onPagerScroll}>
+						{
+							tabKeys.map(key => (
+								<div
+									key={key}
+									className='phone-content'
+									data-tab={key}
+									ref={element => { listRefs.current[key] = element; }}
+									onScroll={() => onListScroll(key)}
+								>
+									<div className='phone-vitals-spacer' />
+									<ErrorBoundary>{pages[key]}</ErrorBoundary>
+								</div>
+							))
+						}
 					</div>
 				</div>
 				{tabBar}
