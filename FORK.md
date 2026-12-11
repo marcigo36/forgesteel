@@ -1,6 +1,6 @@
-# Forge Steel - table fork
+# Forge Steel fork
 
-This is a fork of [andyaiken/forgesteel](https://github.com/andyaiken/forgesteel) for one gaming table.
+This is a fork of [andyaiken/forgesteel](https://github.com/andyaiken/forgesteel) for our gaming table.
 It adds Google sign-in with an allowlist, and keeps each player's heroes, homebrew and session in
 Firestore, so they're on every device. It's published to GitHub Pages from `main`.
 
@@ -21,12 +21,16 @@ Our code lives in `src/fork/`, plus these new files: `FORK.md`, `firebase.json`,
 `.env.table.example`, `scripts/fork/`, `.github/workflows/table-*.yml`, and `.github/README.md`
 (with `.github/readme/`), which GitHub shows on the repo's front page in place of upstream's `readme.md`.
 
+Some file and code names still say "table" (`TableGate`, `table-pages.yml`, `.env.table.example`, ...),
+from before the folder was renamed `src/fork/`; they're the fork's code all the same. The
+`forgesteel-table-full-sheet` setting keeps its name so players' choices aren't lost.
+
 Changes to upstream's own files are kept to a few lines, each marked `FORK:`
 (`git grep -n "FORK:"` lists them). After a merge, check that each one is still there:
 
 | File | Change |
 |---|---|
-| `src/services/storage/storage-service-factory.ts` | Returns the Firestore storage service in the table build. |
+| `src/services/storage/storage-service-factory.ts` | Returns the Firestore storage service when the build has Firebase settings. |
 | `src/index.tsx` | Wraps the data loader in `TableGate` (sign-in and allowlist). Turns off the indent lint rule for the file so upstream's JSX needn't be re-indented. |
 | `src/components/modals/settings/settings-modal.tsx` | The Connections section (Patreon / Warehouse) becomes an Account section with sign-out. |
 | `vite.config.ts` | `base` from `FORGESTEEL_BASE`; manifest and service worker paths made relative so the app works under `/forgesteel/`; adds `tableVitePlugin` (removes upstream's analytics tag from our build). |
@@ -103,9 +107,9 @@ npx firebase-tools emulators:exec --only firestore,auth --project demo-table "np
 
 The deploy workflow runs the full suite this way before publishing.
 
-`scripts/fork/browser-test.mjs` runs the real app in table mode, in Chrome, against the emulators: a
+`scripts/fork/browser-test.mjs` runs the real app with Firebase sign-in and sync on, in Chrome, against the emulators: a
 player on a phone and a director, signed in through the auth emulator, save, pin, see each other's changes
-live, and unpin. It's the only test that runs the table build in a browser, so run it after an upstream
+live, and unpin. It's the only test that runs the Firebase build in a browser, so run it after an upstream
 merge (needs Java 21 and Chrome):
 
 ```sh
@@ -223,7 +227,7 @@ to get the app to render at phone size - feel free to take a look at it"). If up
 2. If yes, port it to upstream's conventions:
    - move `src/fork/play/` into `src/components/pages/heroes/hero-view/` (or wherever he says);
      choose between the two pages inside `HeroViewPage` itself instead of through the route;
-   - drop the table-only parts: the `forgesteel-table-full-sheet` key becomes an upstream option;
+   - drop the fork-only parts: the `forgesteel-table-full-sheet` key becomes an upstream option;
    - replace copied logic with shared helpers: export the ability-card cost calculation and the
      ability grouping from upstream's code so the card and the phone list use the same functions;
    - add phone sizes (375 × 667) to `scripts/screenshots/` and run `npm run screenshots`;
