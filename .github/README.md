@@ -26,16 +26,16 @@
 ## What's different
 
 - **Heroes on every device.** Sign in with Google; heroes, homebrew and sessions sync, and keep working offline.
-- **A sheet made for phones.** Stamina and resources up top, abilities a tap away. Tablets and desktops keep the original.
+- **A sheet made for phones.** Stamina and resources up top, abilities a tap away, a swipe between tabs. Tablets and desktops keep the original.
 - **Tools for the Director.** The DM can open, edit and pin any player's hero, and both sides see changes live.
 - **Close to the original.** Our code lives in `src/fork/`, so new versions of Forge Steel merge in cleanly.
 
 <p align="center">
   <img src="readme/phone-actions.png" width="30%" alt="Phone sheet: abilities">
   &nbsp;
-  <img src="readme/phone-hero.png" width="30%" alt="Phone sheet: characteristics">
+  <img src="readme/phone-features.png" width="30%" alt="Phone sheet: features and how the heroic resource is gained">
   &nbsp;
-  <img src="readme/phone-dark.png" width="30%" alt="Phone sheet in the dark theme">
+  <img src="readme/phone-hero-dark.png" width="30%" alt="Phone sheet: characteristics and statistics, in the dark theme">
 </p>
 
 How it's built, set up and kept in step with upstream: **[FORK.md](../FORK.md)**.

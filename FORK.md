@@ -156,7 +156,10 @@ them away.
 `src/fork/play/`. On screens 600px wide and narrower (phones; tablets keep upstream's layout), the hero
 view is a play-first sheet: a name bar with a ⋯ menu (in place of upstream's top and bottom bars),
 an always-visible vitals strip (stamina, recoveries, heroic resource, surges, conditions), and tabs for
-Actions, Hero, Features and Retinue. It takes the same props as upstream's `HeroViewPage`, so every tap
+Actions, Hero, Features and Retinue. The tabs are pages in a sideways scroll-snap pager, so a swipe moves
+to the next one and each keeps its own scroll. The vitals float over the pages and shrink by exactly as
+much as the page scrolls (`VITALS_SHRINK`, kept in step with the `--collapse` sums in the styles), so the
+list never moves on its own. It takes the same props as upstream's `HeroViewPage`, so every tap
 opens upstream's own windows (ability card and rolls, Vitals, Resources, Inventory, ...) and reuses
 upstream panels and logic for retinue, background and every number. The Features tab is our own list
 (`phone-features.tsx`): the heroic resource and how it's gained first, then features grouped by where
