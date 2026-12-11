@@ -3,10 +3,10 @@ import { PhoneAbilityGroup, useAbilityGroups } from '@/table/play/phone-abilitie
 import { ProfileOutlined, TeamOutlined, ThunderboltOutlined, UserOutlined } from '@ant-design/icons';
 import { ChoicesPanel } from '@/components/panels/hero/choices/choices-panel';
 import { ErrorBoundary } from '@/components/controls/error-boundary/error-boundary';
-import { FeaturesPanel } from '@/components/panels/hero/features/features-panel';
 import { HeaderText } from '@/components/controls/header-text/header-text';
 import { HeroLogic } from '@/logic/hero-logic';
 import { HeroViewPage } from '@/components/pages/heroes/hero-view/hero-view-page';
+import { PhoneFeatures } from '@/table/play/phone-features';
 import { PhoneHeroDetails } from '@/table/play/phone-hero-details';
 import { PhoneMenu } from '@/table/play/phone-menu';
 import { PhoneTopBar } from '@/table/play/phone-top-bar';
@@ -166,9 +166,9 @@ export const PhoneHeroPage = (props: Props) => {
 	);
 
 	const features = (
-		<section className='phone-section phone-features' data-section='features'>
-			<FeaturesPanel hero={hero} sourcebooks={props.sourcebooks} onSelectFeature={f => props.showFeature(f, hero)} />
-		</section>
+		<div className='phone-features'>
+			<PhoneFeatures hero={hero} onSelectFeature={f => props.showFeature(f, hero)} />
+		</div>
 	);
 
 	const retinue = hasRetinue ?
