@@ -1,7 +1,6 @@
-import { Avatar, Button, Divider, Flex, Modal, Space } from 'antd';
+import { Avatar, Button, Flex, Modal, Space } from 'antd';
 import { LogoutOutlined, UserOutlined } from '@ant-design/icons';
 import { TableAuth } from '@/fork/table-auth';
-import { TablePinsPanel } from '@/fork/components/table-pins-panel';
 import { useState } from 'react';
 
 /**
@@ -58,10 +57,7 @@ export const TableAccountPanel = () => {
 			</Button>
 			{
 				(user.role === 'director' || user.role === 'admin') ?
-					<>
-						<Divider style={{ margin: '6px 0' }}>Pinned heroes</Divider>
-						<TablePinsPanel />
-					</>
+					<div className='ds-text dimmed-text'>To pin other players' heroes to your list, use Add on the Heroes page.</div>
 					: null
 			}
 		</Space>

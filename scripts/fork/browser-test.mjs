@@ -90,16 +90,21 @@ try {
 	// The DM, a director, on a laptop
 	const dm = await openAs('dm@gmail.com', 'Dana DM', { width: 1280, height: 800 });
 	await dm.goto(`${base}#/hero`); await dm.waitForSelector('.app-footer', { timeout: 20000 });
-	await dm.locator('.app-footer button:has(.anticon-setting)').click(); await dm.waitForTimeout(800);
-	await dm.getByText('Account', { exact: true }).click(); await dm.waitForTimeout(1500);
-	await shot(dm, 'e-03-dm-pins-panel');
+	await dm.getByRole('button', { name: /Add/ }).first().click(); await dm.waitForTimeout(600);
+	await dm.getByRole('button', { name: 'Pin a Hero from the Table' }).click(); await dm.waitForTimeout(1500);
+	await shot(dm, 'e-03-dm-pin-window');
 	const sw = dm.getByRole('switch', { name: /Lliarion/ });
-	check('the DM sees Alice\'s hero in the Pinned heroes list', await sw.count() === 1);
+	check('the DM sees Alice\'s hero in the pin window, under her name', await sw.count() === 1 && await dm.locator('.table-pin-list').getByText('Alice', { exact: true }).count() === 1);
+	check('the pin window shows the hero\'s class and level', await dm.locator('.table-pin-description', { hasText: /Level 1 .*Troubadour/ }).count() === 1);
 	await sw.click(); await dm.waitForTimeout(1200);
+	// (on a wide screen upstream's windows close from outside, or with Escape)
 	await dm.keyboard.press('Escape'); await dm.waitForTimeout(800);
-	await dm.goto(`${base}#/hero`); await dm.waitForTimeout(1200);
+	check('the pin window closes', await dm.locator('.table-pin-list').isVisible().then(v => !v, () => true));
+	check('the Add menu closes behind the pin window', await dm.locator('.ant-popover:not(.ant-popover-hidden)').count() === 0);
 	await shot(dm, 'e-04-dm-hero-list');
-	check('the pinned hero shows in a "Pinned: Alice" folder without a reload', await dm.getByText('Pinned: Alice').count() > 0);
+	const card = dm.locator('.hero-overview-panel', { hasText: 'LLIARION' });
+	check('the pinned hero joins the DM\'s list without a reload, tagged with its player', await card.count() === 1 && await card.locator('.ant-tag', { hasText: 'Alice' }).count() === 1);
+	check('the pinned hero isn\'t in Alice\'s folder on the DM\'s side', await dm.getByText('Our Party').count() === 0);
 
 	// The DM opens it and takes 5 stamina off, using the phone sheet in a phone-sized window
 	await dm.setViewportSize({ width: 375, height: 667 });
@@ -138,16 +143,15 @@ try {
 	await shot(dm, 'e-08-dm-menu-unpin');
 	await dm.locator('.phone-menu button', { hasText: 'Unpin' }).click(); await dm.waitForTimeout(1200);
 	await dm.goto(`${base}#/hero`); await dm.waitForTimeout(1200);
-	check('Unpin takes it off the DM\'s list', await dm.getByText('Pinned: Alice').count() === 0);
+	check('Unpin takes it off the DM\'s list', await dm.locator('.hero-overview-panel', { hasText: 'LLIARION' }).count() === 0);
 	await alice.reload({ waitUntil: 'load' });
 	check('Unpin leaves Alice\'s hero alone', await alice.waitForSelector('.phone-hero-page', { timeout: 20000 }).then(() => true, () => false));
 
-	// Alice can't see the pin list (players don't pin)
+	// Alice can't pin (players don't)
 	await alice.goto(`${base}#/hero`); await alice.waitForSelector('.app-footer', { timeout: 20000 });
-	await alice.locator('.app-footer button:has(.anticon-setting)').click(); await alice.waitForTimeout(800);
-	await alice.getByText('Account', { exact: true }).click(); await alice.waitForTimeout(800);
-	check('players don\'t get the Pinned heroes list', await alice.getByText('Pinned heroes').count() === 0);
-	await shot(alice, 'e-09-alice-account');
+	await alice.locator('.hero-list-page .app-header button:has(.anticon-plus)').first().click(); await alice.waitForTimeout(600);
+	check('players don\'t get the pin button', await alice.getByRole('button', { name: 'Pin a Hero from the Table' }).count() === 0);
+	await shot(alice, 'e-09-alice-add-menu');
 	// The DM imports Alice's hero file (same hero ID as Alice's hero): it's kept as the DM's own copy
 	await dm.setViewportSize({ width: 1280, height: 800 });
 	await dm.goto(`${base}#/hero`); await dm.waitForSelector('.app-footer', { timeout: 20000 });

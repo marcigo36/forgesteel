@@ -36,6 +36,8 @@ Changes to upstream's own files are kept to a few lines, each marked `FORK:`
 | `vite.config.ts` | `base` from `FORGESTEEL_BASE`; manifest and service worker paths made relative so the app works under `/forgesteel/`; adds `tableVitePlugin` (removes upstream's analytics tag from our build). |
 | `src/enums/hero-modal-type.ts`, `src/hooks/use-modals.tsx`, `src/components/modals/hero-vitals/hero-vitals-modal.tsx`, `src/components/panels/health/health-panel.tsx` | A `Recoveries` window type that opens the Vitals window on its Recoveries side, passed down as an optional `initialPage`; the phone sheet's recoveries tile uses it. |
 | `src/components/main/app-routes.tsx` | The hero view route loads `TableHeroViewPage`, which shows our phone hero sheet at 600px and narrower and upstream's `HeroViewPage` otherwise. |
+| `src/components/pages/heroes/hero-list/hero-list-page.tsx` | Adds `TablePinButton` ("Pin a Hero from the Table") to the Add menu; it shows only for directors and admins. |
+| `src/components/controls/header-text/header-text.tsx`, `src/components/panels/hero-overview/hero-overview-panel.tsx` | An optional `extraTags` slot next to the plain-text tags; hero cards put `TablePinTag` (a pinned hero's player) there. |
 | `src/contexts/data-context.tsx` | `DataManager.current`, plus `showStoredHero` and `forgetHero`: lets the storage service show heroes changed elsewhere (another device, the director) and pinned or unpinned heroes, without saving them again. |
 | `package.json`, `package-lock.json` | Adds the `firebase` dependency. |
 | `.gitignore` | Ignores the Firebase emulator logs. |
@@ -73,7 +75,7 @@ Pushing `main` deploys it; the deploy workflow runs the tests first and doesn't 
 6. Add members with `scripts/fork/members.sh add someone@gmail.com player` (roles: `player`,
    `director`, `admin`; also `list` and `remove`). Players see and change only their own heroes.
    Directors (the DM) and admins see and change everyone's, and can pin other players' heroes to their
-   own hero list (Settings → Account → Pinned heroes). It uses the Firebase CLI login. In the console this is
+   own hero list (Heroes → Add → Pin a Hero from the Table). It uses the Firebase CLI login. In the console this is
    a `members` collection with one document per player: ID = lower-case Gmail address, string field `role`.
 
 ### GitHub
@@ -132,10 +134,12 @@ edit made on a copy from before someone else's change (the hero builder keeps it
 conflict copy instead of undoing that change.
 
 Directors and admins: the rules let them read and save every hero (never change its owner, never delete
-someone else's). Their pins are `users/{uid}/state/pins`; a pinned hero shows in a "Pinned: <owner>"
-folder, is saved with its real folder and owner, and deleting it only unpins it. A player whose hero was
-changed by someone else gets a one-line "<name> changed <hero>" message. Moving a pinned hero to another
-folder only lasts until the next reload: the hero is saved in its owner's folder.
+someone else's). Their pins are `users/{uid}/state/pins`
+(`ids`, and `view`: each pinned hero's folder and active flag in their list). A pinned hero joins the
+folder it was pinned from, with its player's name in a tag on its card. Moving it to another folder or
+hiding it (the eye button) only changes `view`; the hero itself isn't saved, and keeps its owner's folder
+and active flag when it is. Deleting it only unpins it. A player whose hero was changed by someone else
+gets a one-line "<name> changed <hero>" message.
 
 Hero IDs come from hero files, so two players who import the same file have heroes with the same ID. The
 second one's first save is refused, and their hero is kept as "<name> (copy)", with a message saying why.

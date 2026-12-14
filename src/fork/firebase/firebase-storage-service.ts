@@ -1,8 +1,9 @@
 import { BLOB_FORMAT, BlobCodec } from '@/fork/firebase/blob-codec';
 import { FirebaseHandles, getFirebase } from '@/fork/firebase/firebase';
+import { Hero, HeroOverview } from '@/models/hero';
 import { TableAuth, TableUser } from '@/fork/table-auth';
 import { DataManager } from '@/contexts/data-context';
-import { Hero } from '@/models/hero';
+import { HeroLogic } from '@/logic/hero-logic';
 import { HeroUpdateLogic } from '@/logic/update/hero-update-logic';
 import { Session } from '@/models/session';
 import { Sourcebook } from '@/models/sourcebook';
@@ -22,7 +23,8 @@ import { Utils } from '@/utils/utils';
  *   users/{uid}/sourcebooks/{sourcebookID}   { data }
  *   users/{uid}/state/session                { data }
  *   users/{uid}/state/hidden-sourcebooks     { ids }
- *   users/{uid}/state/pins                   { ids }                    - other players' heroes a director has pinned
+ *   users/{uid}/state/pins                   { ids, view }              - other players' heroes a director has pinned,
+ *                                                                          and the folder and visibility each has in their list
  *
  * Heroes are the data that gets edited on several devices, so their saves form a chain: every save gets a
  * new random writeID, and names the writeID of the version it was based on (baseWriteID). The security
@@ -38,7 +40,8 @@ import { Utils } from '@/utils/utils';
  * copy, instead of overwriting the change it never saw.
  *
  * Directors and admins can read and save every hero, and pin other players' heroes to their own list.
- * A pinned hero keeps its owner, and is shown in a "Pinned: <owner>" folder; deleting it only unpins it.
+ * A pinned hero keeps its owner; where the director files it, and whether it's shown as active, is the
+ * director's own (kept with their pins, not in the hero). Deleting it only unpins it.
  */
 
 interface HeroDoc {
@@ -65,9 +68,11 @@ const withoutVersion = (hero: Hero): Hero => {
 	return copy;
 };
 
-const PIN_LABEL = 'Pinned: ';
-
-const withoutPinLabel = (folder: string) => folder.startsWith(PIN_LABEL) ? '' : folder;
+// Whether two versions of a hero differ only in folder and active flag (and stored version)
+const sameApartFromView = (a: Hero, b: Hero) => {
+	const strip = (h: Hero) => JSON.stringify({ ...withoutVersion(h), folder: '', isActive: true });
+	return strip(a) === strip(b);
+};
 
 // How the app is told about heroes that changed in storage: upstream's DataManager, through the FORK hook
 export interface HeroDisplay {
@@ -79,13 +84,24 @@ interface PinnedHero {
 	owner: string;
 	ownerEmail: string;
 	ownerName: string;
-	// The hero's own folder; the app shows it in a "Pinned: <owner>" folder instead
+	// The hero's own folder and active flag, as its owner set them: saves keep them
 	folder: string;
+	active: boolean;
+	// The folder and active flag the director sees it with
+	view: PinView;
+}
+
+interface PinView {
+	folder: string;
+	active: boolean;
 }
 
 export interface TableHeroSummary {
 	id: string;
 	name: string;
+	// null if the hero couldn't be read
+	overview: HeroOverview | null;
+	description: string;
 	ownerName: string;
 	ownerEmail: string;
 	pinned: boolean;
@@ -213,7 +229,8 @@ export class FirebaseStorageService implements StorageService {
 		this.watchHeroes();
 
 		if (this.isDirector) {
-			for (const id of await this.getPinIDs()) {
+			const pins = await this.getPins();
+			for (const id of pins.ids) {
 				let data: HeroDoc | null;
 				try {
 					const doc = await fsMod.getDoc(fsMod.doc(db, 'heroes', id));
@@ -224,7 +241,7 @@ export class FirebaseStorageService implements StorageService {
 					continue;
 				}
 				if (data && data.owner !== this.uid) {
-					this.pinned.set(id, { owner: data.owner, ownerEmail: data.ownerEmail, ownerName: data.ownerName, folder: '' });
+					this.pinned.set(id, { owner: data.owner, ownerEmail: data.ownerEmail, ownerName: data.ownerName, folder: '', active: true, view: pins.view[id] ?? { folder: '', active: true } });
 					const hero = this.adopt(id, data);
 					if (hero) {
 						heroes.push(hero);
@@ -232,7 +249,7 @@ export class FirebaseStorageService implements StorageService {
 					}
 				} else {
 					// Deleted by its owner since it was pinned
-					this.savePins(fsMod.arrayRemove(id));
+					this.savePins({ ids: fsMod.arrayRemove(id), view: { [id]: fsMod.deleteField() } });
 				}
 			}
 		}
@@ -250,6 +267,20 @@ export class FirebaseStorageService implements StorageService {
 	}
 
 	async putHero(hero: Hero): Promise<Hero> {
+		const pin = this.pinned.get(hero.id);
+		if (pin && (hero.folder !== pin.view.folder || hero.isActive !== pin.view.active)) {
+			// A pinned hero's folder and active flag are the director's own: kept with the pins
+			pin.view = { folder: hero.folder, active: hero.isActive };
+			this.savePinView(hero.id, pin.view);
+			const shown = this.latest.get(hero.id);
+			if (shown && sameApartFromView(hero, shown)) {
+				// Nothing else changed: the hero itself isn't saved again
+				const updated: VersionedHero = { ...shown, folder: hero.folder, isActive: hero.isActive };
+				this.latest.set(hero.id, updated);
+				return updated;
+			}
+		}
+
 		const version = (hero as VersionedHero).tableVersion;
 		const lineage = this.lineages.get(hero.id);
 		if (version && lineage && !lineage.has(version)) {
@@ -309,14 +340,32 @@ export class FirebaseStorageService implements StorageService {
 		return snap.docs
 			.map(d => ({ id: d.id, doc: d.data() as HeroDoc }))
 			.filter(x => x.doc.owner !== this.uid)
-			.map(x => ({ id: x.id, name: x.doc.name, ownerName: x.doc.ownerName, ownerEmail: x.doc.ownerEmail, pinned: this.pinned.has(x.id) }))
+			.map(x => {
+				let hero: Hero | null = null;
+				try {
+					hero = BlobCodec.decode<Hero>(x.doc.data.toUint8Array());
+					hero.id = x.id;
+				} catch (err) {
+					console.warn(`Could not read hero ${x.id}`, err);
+				}
+				return {
+					id: x.id,
+					name: x.doc.name,
+					overview: hero ? HeroLogic.createOverview(hero) : null,
+					description: hero ? HeroLogic.getHeroDescription(hero) : '',
+					ownerName: x.doc.ownerName,
+					ownerEmail: x.doc.ownerEmail,
+					pinned: this.pinned.has(x.id)
+				};
+			})
 			.sort((a, b) => a.ownerName.localeCompare(b.ownerName) || a.name.localeCompare(b.name));
 	}
 
 	/**
+	 * Pins the hero into this user's list, in the given folder.
 	 * Returns false if the hero wasn't pinned after all: it no longer exists, or unpin() came first.
 	 */
-	async pin(id: string): Promise<boolean> {
+	async pin(id: string, folder: string): Promise<boolean> {
 		if (this.pinned.has(id)) {
 			return true;
 		}
@@ -334,9 +383,10 @@ export class FirebaseStorageService implements StorageService {
 			return false;
 		}
 		const data = snap.data() as HeroDoc;
-		this.pinned.set(id, { owner: data.owner, ownerEmail: data.ownerEmail, ownerName: data.ownerName, folder: '' });
+		const view = { folder: folder, active: true };
+		this.pinned.set(id, { owner: data.owner, ownerEmail: data.ownerEmail, ownerName: data.ownerName, folder: '', active: true, view: view });
 		const hero = this.adopt(id, data);
-		this.savePins(fsMod.arrayUnion(id));
+		this.savePins({ ids: fsMod.arrayUnion(id), view: { [id]: view } });
 		this.watchPinned(id);
 		if (hero) {
 			this.upgrade(hero);
@@ -353,21 +403,27 @@ export class FirebaseStorageService implements StorageService {
 		this.pinListeners.delete(id);
 		this.pinned.delete(id);
 		this.forget(id);
-		this.savePins(fsMod.arrayRemove(id));
+		this.savePins({ ids: fsMod.arrayRemove(id), view: { [id]: fsMod.deleteField() } });
 		if (hero) {
 			this.app?.forgetHero(hero);
 		}
 	}
 
-	private async getPinIDs(): Promise<string[]> {
+	private async getPins(): Promise<{ ids: string[], view: Record<string, PinView> }> {
 		const { fsMod, db } = this.handles;
 		const snap = await fsMod.getDoc(fsMod.doc(db, 'users', this.uid, 'state', 'pins'));
-		return snap.exists() ? (snap.data().ids as string[] ?? []) : [];
+		const data = snap.exists() ? snap.data() : {};
+		return { ids: data.ids ?? [], view: data.view ?? {} };
 	}
 
-	private savePins(change: import('firebase/firestore').FieldValue) {
+	private savePinView(id: string, view: PinView) {
+		this.savePins({ view: { [id]: view } });
+	}
+
+	// Merged into the stored pins: fields (and keys of view) left out stay as they are
+	private savePins(change: Record<string, unknown>) {
 		const { fsMod, db } = this.handles;
-		fsMod.setDoc(fsMod.doc(db, 'users', this.uid, 'state', 'pins'), { ids: change, updatedAt: fsMod.serverTimestamp() }, { merge: true })
+		fsMod.setDoc(fsMod.doc(db, 'users', this.uid, 'state', 'pins'), { ...change, updatedAt: fsMod.serverTimestamp() }, { merge: true })
 			.catch(err => TableNotices.saveFailed('your pinned heroes', err));
 	}
 
@@ -379,9 +435,8 @@ export class FirebaseStorageService implements StorageService {
 		const { fsMod, db } = this.handles;
 		const user = this.user ?? TableAuth.currentUser;
 		const pin = this.pinned.get(hero.id);
-		// The app shows pinned heroes in a folder of their own; store the hero with its real folder. (A copy of
-		// a pinned hero, say, arrives in that label folder too.)
-		const stored = { ...withoutVersion(hero), folder: pin ? pin.folder : withoutPinLabel(hero.folder) };
+		// A pinned hero is shown with the director's folder and active flag; it's stored with its owner's
+		const stored = pin ? { ...withoutVersion(hero), folder: pin.folder, isActive: pin.active } : withoutVersion(hero);
 		const writeID = Utils.guid();
 		const data: HeroDoc = {
 			owner: pin ? pin.owner : user.uid,
@@ -473,11 +528,8 @@ export class FirebaseStorageService implements StorageService {
 				TableNotices.heroFileAlreadyAtTable(hero.name, copy.name, hero.id);
 			}
 		}
-		// The copy is this user's own hero, in the original's real folder
-		const pin = this.pinned.get(hero.id);
-		// (unpinned meanwhile: the folder shown was only the pin's label)
-		const folder = pin ? pin.folder : withoutPinLabel(hero.folder);
-		const version: Hero = { ...withoutVersion(hero), id: copy.id, name: copy.name, folder: folder };
+		// The copy is this user's own hero, in the folder the original is shown in
+		const version: Hero = { ...withoutVersion(hero), id: copy.id, name: copy.name };
 		const name = copy.name;
 		// Later refusals carry later edits, so the copy always ends up with this tab's latest version
 		const writeID = this.writeHero(version, e => TableNotices.saveFailed(name, e));
@@ -512,7 +564,9 @@ export class FirebaseStorageService implements StorageService {
 				pin.ownerEmail = doc.ownerEmail;
 				pin.ownerName = doc.ownerName;
 				pin.folder = hero.folder;
-				hero.folder = `${PIN_LABEL}${doc.ownerName}`;
+				pin.active = hero.isActive;
+				hero.folder = pin.view.folder;
+				hero.isActive = pin.view.active;
 			}
 			this.heads.set(id, doc.writeID);
 			this.lineages.set(id, new Set([ doc.writeID ]));

@@ -18,6 +18,7 @@ import { PregenLogic } from '@/logic/pregen-logic';
 import { SearchBox } from '@/components/controls/text-input/text-input';
 import { SelectablePanel } from '@/components/controls/selectable-panel/selectable-panel';
 import { Sourcebook } from '@/models/sourcebook';
+import { TablePinButton } from '@/fork/components/table-pin-window'; // FORK: pin other players' heroes
 import { Utils } from '@/utils/utils';
 import { useIsSmall } from '@/hooks/use-is-small';
 import { useNavigation } from '@/hooks/use-navigation';
@@ -160,6 +161,7 @@ export const HeroListPage = (props: Props) => {
 												Import Hero Files
 											</Button>
 										</Upload>
+										<TablePinButton folder={activeTab} /> {/* FORK: pin other players' heroes */}
 										<Button block={true} icon={<ThunderboltOutlined />} onClick={() => props.importHero(HeroLogic.createRandomHero(props.sourcebooks.filter(sb => !hiddenSourcebookIDs.includes(sb.id))), activeTab)}>
 											Generate a Random Hero
 										</Button>

@@ -1,0 +1,18 @@
+.table-pin-list {
+	padding: 20px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+
+	.table-pin-row {
+		min-height: 48px;
+	}
+
+	.table-pin-name {
+		font-weight: 600;
+	}
+
+	.table-pin-description {
+		font-size: 13px;
+	}
+}

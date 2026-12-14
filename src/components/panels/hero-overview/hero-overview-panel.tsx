@@ -4,6 +4,7 @@ import { Field } from '@/components/controls/field/field';
 import { HeaderText } from '@/components/controls/header-text/header-text';
 import { HeroOverview } from '@/models/hero';
 import { HeroOverviewToken } from '@/components/panels/token/token';
+import { TablePinTag } from '@/fork/components/table-pin-tag'; // FORK: a pinned hero's player
 
 import './hero-overview-panel.scss';
 
@@ -25,6 +26,7 @@ export const HeroOverviewPanel = (props: Props) => {
 				strikethrough={!props.hero.isActive}
 				ribbon={<HeroOverviewToken hero={props.hero} size={34} />}
 				tags={props.hero.folder && !props.hideFolder ? [ props.hero.folder ] : []}
+				extraTags={<TablePinTag heroID={props.hero.id} />} // FORK: a pinned hero's player
 				extra={
 					<ButtonGroup
 						buttons={[

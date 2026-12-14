@@ -9,6 +9,7 @@ interface Props {
 	strikethrough?: boolean;
 	ribbon?: ReactNode;
 	tags?: string[];
+	extraTags?: ReactNode; // FORK: tags that aren't plain text (a pinned hero's player)
 	extra?: ReactNode;
 	className?: string;
 	style?: CSSProperties;
@@ -26,7 +27,7 @@ export const HeaderText = (props: Props) => {
 				<div className={props.strikethrough ? 'header-text strikethrough' : 'header-text'}>{props.children}</div>
 				{
 					props.tags ?
-						<Flex gap={3} wrap={true}>{props.tags.map((t, n) => <Tag key={n} variant='outlined'>{t}</Tag>)}</Flex>
+						<Flex gap={3} wrap={true}>{props.tags.map((t, n) => <Tag key={n} variant='outlined'>{t}</Tag>)}{props.extraTags /* FORK: */}</Flex>
 						: null
 				}
 			</div>

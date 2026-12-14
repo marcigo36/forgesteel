@@ -1,6 +1,7 @@
 import type { FirebaseStorageService, HeroDisplay } from '@/fork/firebase/firebase-storage-service';
 import type { TableRole, TableUser } from '@/fork/table-auth';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { BlobCodec } from '@/fork/firebase/blob-codec';
 import { FactoryLogic } from '@/logic/factory-logic';
 import type { FirebaseHandles } from '@/fork/firebase/firebase';
 import type { Hero } from '@/models/hero';
@@ -50,6 +51,13 @@ const addMember = (email: string, role: TableRole = 'player') =>
 const readStored = async (id: string) => {
 	const doc = await (await adminFetch(`heroes/${id}`)).json() as { fields?: Record<string, { stringValue?: string }> };
 	return doc.fields ?? null;
+};
+
+// The hero as stored (its gzipped blob, decoded)
+const readStoredHero = async (id: string) => {
+	const doc = await (await adminFetch(`heroes/${id}`)).json() as { fields?: { data?: { bytesValue?: string } } };
+	const bytes = doc.fields?.data?.bytesValue;
+	return bytes ? BlobCodec.decode<Hero>(Uint8Array.from(Buffer.from(bytes, 'base64'))) : null;
 };
 
 const until = async (check: () => boolean | Promise<boolean>, what: string) => {
@@ -327,12 +335,15 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 
 		const table = await dm.service().listTableHeroes();
 		expect(table.some(h => h.id === hero.id && h.ownerEmail === 'alice@gmail.com' && !h.pinned)).toBe(true);
+		// (a test hero has no class or ancestry yet)
+		expect(table.find(h => h.id === hero.id)?.description).toBe('Hero');
+		expect(table.find(h => h.id === hero.id)?.overview?.name).toBe('Khettovek');
 		expect(table.some(h => h.id === own.id)).toBe(false);
 
-		// Pinning shows it in the DM's list at once, in a folder of its own
-		await dm.service().pin(hero.id);
+		// Pinning shows it in the DM's list at once, in the folder the DM pinned it from
+		await dm.service().pin(hero.id, 'Table');
 		await dm.settle();
-		expect(dm.display.find(hero.id)?.folder).toBe('Pinned: alice@gmail.com');
+		expect(dm.display.find(hero.id)?.folder).toBe('Table');
 		expect(dm.service().pinnedOwner(hero.id)).toBe('alice@gmail.com');
 
 		// The DM changes it (say, damage in an encounter)
@@ -348,10 +359,24 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		expect(new Set(notices.changedBy)).toEqual(new Set([ 'Khettovek by dm@gmail.com' ]));
 		expect(alice.display.find(hero.id)?.folder).toBe('Party');
 
-		// Stored: still Alice's, in Alice's folder
+		// Stored: still Alice's, in Alice's folder, and active
 		const stored = await readStored(hero.id);
 		expect(stored?.owner.stringValue).toBe(alice.user.uid);
 		expect(stored?.editedBy.stringValue).toBe(dm.user.uid);
+		const storedHero = await readStoredHero(hero.id);
+		expect(storedHero?.folder).toBe('Party');
+		expect(storedHero?.isActive).toBe(true);
+
+		// Moving it to another folder, or hiding it, is the DM's own: the hero itself isn't saved
+		const writeID = stored?.writeID.stringValue;
+		const moved = { ...structuredClone(dm.display.find(hero.id)!), folder: 'Encounter', isActive: false };
+		dm.display.showStoredHero(await dm.service().putHero(moved));
+		await dm.settle();
+		expect(dm.display.find(hero.id)?.folder).toBe('Encounter');
+		expect(dm.display.find(hero.id)?.isActive).toBe(false);
+		expect((await readStored(hero.id))?.writeID.stringValue).toBe(writeID);
+		expect(alice.display.find(hero.id)?.folder).toBe('Party');
+		expect(alice.display.find(hero.id)?.isActive).toBe(true);
 
 		// Alice's next edit shows on the DM's list at once
 		const onAlice = structuredClone(alice.display.find(hero.id)!);
@@ -359,12 +384,21 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		await alice.service().putHero(onAlice);
 		await alice.settle();
 		await until(() => dm.display.find(hero.id)?.state.notes === 'Alice again', 'Alice\'s change to show for the DM');
-		expect(dm.display.find(hero.id)?.folder).toBe('Pinned: alice@gmail.com');
+		expect(dm.display.find(hero.id)?.folder).toBe('Encounter');
+		expect(dm.display.find(hero.id)?.isActive).toBe(false);
 
-		// Pins are kept: the DM's other device loads the pinned hero too
+		// A real change from the DM still keeps Alice's folder and active flag
+		dm.display.showStoredHero(await dm.service().putHero(withNote(dm.display.find(hero.id)!, 'DM again')));
+		await dm.settle();
+		await until(() => alice.display.find(hero.id)?.state.notes === 'DM again', 'the DM\'s second change to show for Alice');
+		expect(alice.display.find(hero.id)?.folder).toBe('Party');
+		expect(alice.display.find(hero.id)?.isActive).toBe(true);
+
+		// Pins are kept, with where the DM put them: the DM's other device loads the pinned hero too
 		const dm2 = await openDevice('dm@gmail.com', 'director');
 		const onDm2 = await dm2.load();
-		expect(onDm2.find(h => h.id === hero.id)?.folder).toBe('Pinned: alice@gmail.com');
+		expect(onDm2.find(h => h.id === hero.id)?.folder).toBe('Encounter');
+		expect(onDm2.find(h => h.id === hero.id)?.isActive).toBe(false);
 
 		// Deleting it on the DM's side only unpins it
 		await dm.service().deleteHero(hero.id);
@@ -385,7 +419,7 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 
 		const dm = await openDevice('dm@gmail.com', 'director');
 		await dm.load();
-		await dm.service().pin(hero.id);
+		await dm.service().pin(hero.id, '');
 		expect(dm.display.find(hero.id)?.picture).toBeNull();
 		await dm.service().unpin(hero.id);
 		await dm.settle();
@@ -399,7 +433,7 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 
 		const admin = await openDevice('admin@gmail.com', 'admin');
 		await admin.load();
-		await admin.service().pin(hero.id);
+		await admin.service().pin(hero.id, '');
 		const pinned = structuredClone(admin.display.find(hero.id)!);
 		pinned.state.notes = 'from the admin';
 		await admin.service().putHero(pinned);
@@ -418,7 +452,7 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 
 		const dm = await openDevice('dm@gmail.com', 'director');
 		await dm.load();
-		await dm.service().pin(hero.id);
+		await dm.service().pin(hero.id, '');
 		await dm.settle();
 
 		await alice.service().deleteHero(hero.id);
@@ -572,7 +606,7 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 
 		const dm = await openDevice('dm@gmail.com', 'director');
 		await dm.load();
-		const pinning = dm.service().pin(hero.id);
+		const pinning = dm.service().pin(hero.id, '');
 		dm.service().unpin(hero.id);
 		expect(await pinning).toBe(false);
 		await dm.settle();
@@ -580,7 +614,7 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 
 		const dm2 = await openDevice('dm@gmail.com', 'director');
 		expect((await dm2.load()).some(h => h.id === hero.id)).toBe(false);
-		expect(await dm.service().pin('no-such-hero')).toBe(false);
+		expect(await dm.service().pin('no-such-hero', '')).toBe(false);
 	});
 
 	test('a director keeps editing a pinned hero after its owner changes their name', async () => {
@@ -591,7 +625,7 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 
 		const dm = await openDevice('dm@gmail.com', 'director');
 		await dm.load();
-		await dm.service().pin(hero.id);
+		await dm.service().pin(hero.id, '');
 
 		// Alice's Google name changes; her next save carries it
 		const renamed = await openDevice('alice@gmail.com', 'player', 'Alice B');
@@ -599,7 +633,7 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		await renamed.service().putHero(withNote(renamed.display.find(hero.id)!, 'as Alice B'));
 		await renamed.settle();
 		await until(() => dm.display.find(hero.id)?.state.notes === 'as Alice B', 'Alice\'s save to show for the DM');
-		expect(dm.display.find(hero.id)?.folder).toBe('Pinned: Alice B');
+		expect(dm.service().pinnedOwner(hero.id)).toBe('Alice B');
 
 		await dm.service().putHero(withNote(dm.display.find(hero.id)!, 'from the DM'));
 		await dm.settle();
