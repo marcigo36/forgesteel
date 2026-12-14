@@ -11,6 +11,7 @@ import { registerSW } from 'virtual:pwa-register';
 
 // FORK: sign-in gate (the indent rule is off so the gate can wrap the loader without re-indenting upstream's JSX)
 /* eslint-disable @stylistic/indent */
+import { TableAi } from '@/fork/ai/table-ai'; // FORK: AI agents, through Tabwire
 import { TableGate } from '@/fork/components/table-gate';
 
 import './style/index.scss';
@@ -54,6 +55,7 @@ root.render(
 												initialBuiltInSourcebooks={data.builtInSourcebooks}
 												initialHiddenSourcebookIDs={data.hiddenSourcebookIDs}
 											>
+												<TableAi /> {/* FORK: AI agents, through Tabwire */}
 												<Main
 													connectionSettings={data.connectionSettings}
 													dataService={data.service}

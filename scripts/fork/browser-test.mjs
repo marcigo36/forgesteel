@@ -62,6 +62,20 @@ const openAs = async (email, name, viewport) => {
 
 const shot = async (page, n) => { await page.waitForTimeout(300); await page.screenshot({ path: `${out}/${n}.png` }); };
 const staminaText = page => page.locator('.phone-vital.stamina .phone-vital-value').innerText();
+// An AI assistant's call through the Tabwire tools, run in the page as the relay would run it
+const ai = (page, name, args) => page.evaluate(async ([ name, args ]) => {
+	const { tabwire } = await import('/src/fork/ai/table-ai.tsx');
+	const result = await tabwire.callTool(name, args, { asAgent: true, client: { id: 'https://claude.ai', name: 'Claude' } });
+	const text = (result.content ?? []).map(c => c.text ?? '').join('\n');
+	let json = null;
+	try { json = JSON.parse(text); } catch { /* not JSON */ }
+	return { error: !!result.isError, text, json };
+}, [ name, args ]);
+const waitForChange = async (page, before) => {
+	let after = before;
+	for (let n = 0; n < 40 && after === before; n++) { await page.waitForTimeout(250); after = await staminaText(page); }
+	return after;
+};
 
 try {
 	// Alice, a player, on her phone
@@ -86,6 +100,24 @@ try {
 	const opened = await alice.waitForSelector('.phone-hero-page', { timeout: 20000 }).then(() => true, () => false);
 	check('Alice\'s hero saves and opens (the table build no longer crashes on save)', opened);
 	await shot(alice, 'e-02-alice-hero');
+
+	// Alice's AI assistant reads her hero and changes it
+	const list = await ai(alice, 'read', { path: '/heroes' });
+	const version = list.json?.find(h => h.id === heroID)?.version;
+	check('the AI lists Alice\'s hero with its version', !!version, list.text.slice(0, 120));
+	const overview = await ai(alice, 'read', { path: `/heroes/${heroID}` });
+	check('the AI reads the hero\'s computed sheet', overview.json?.sheet?.stamina > 0 && overview.text.length < 90000, `${overview.text.length} chars`);
+	const aiBefore = await staminaText(alice);
+	const saved = await ai(alice, 'save_hero_changes', { id: heroID, version, changes: [ { op: 'replace', path: '/state/staminaDamage', value: 4 } ] });
+	check('the AI saves a change', !saved.error && saved.json?.saved === true, saved.text.slice(0, 160));
+	const aiAfter = await waitForChange(alice, aiBefore);
+	check('the sheet shows the AI\'s change, with a note', aiAfter !== aiBefore && await alice.getByText('Claude changed Lliarion').count() > 0, `${aiBefore.replace(/\n/g, '')} -> ${aiAfter.replace(/\n/g, '')}`);
+	const stale = await ai(alice, 'save_hero_changes', { id: heroID, version, changes: [ { op: 'replace', path: '/state/staminaDamage', value: 0 } ] });
+	check('a save from an out-of-date version is refused', stale.error && /has changed/.test(stale.text), stale.text.slice(0, 120));
+	await alice.goto(`${base}#/hero/edit/${heroID}`); await alice.waitForTimeout(1500);
+	const blocked = await ai(alice, 'save_hero_changes', { id: heroID, version: saved.json?.version, changes: [ { op: 'replace', path: '/state/staminaDamage', value: 0 } ] });
+	check('the AI can\'t save while the hero editor is open', blocked.error && /editor open/.test(blocked.text), blocked.text.slice(0, 120));
+	await alice.goto(`${base}#/hero/view/${heroID}`); await alice.waitForSelector('.phone-hero-page', { timeout: 20000 });
 
 	// The DM, a director, on a laptop
 	const dm = await openAs('dm@gmail.com', 'Dana DM', { width: 1280, height: 800 });
@@ -137,6 +169,15 @@ try {
 	for (let n = 0; n < 40 && dmAfter === dmBefore; n++) { await dm.waitForTimeout(250); dmAfter = await staminaText(dm); }
 	check('the DM sees Alice\'s change at once', dmAfter !== dmBefore, `${dmBefore.replace(/\n/g, '')} -> ${dmAfter.replace(/\n/g, '')}`);
 	await shot(dm, 'e-07-dm-sees-alice-change');
+
+	// The DM's AI assistant changes the pinned hero, and Alice sees it
+	const pinned = await ai(dm, 'read', { path: `/heroes/${heroID}` });
+	check('the DM\'s AI sees the pinned hero and its player', pinned.json?.pinnedFrom === 'Alice', pinned.text.slice(0, 120));
+	const aliceBeforeAi = await staminaText(alice);
+	const dmSaved = await ai(dm, 'save_hero_changes', { id: heroID, version: pinned.json?.version, changes: [ { op: 'replace', path: '/state/staminaDamage', value: 7 } ] });
+	check('the DM\'s AI saves a change to the pinned hero', !dmSaved.error, dmSaved.text.slice(0, 160));
+	const aliceAfterAi = await waitForChange(alice, aliceBeforeAi);
+	check('Alice sees the DM\'s AI change at once', aliceAfterAi !== aliceBeforeAi, `${aliceBeforeAi.replace(/\n/g, '')} -> ${aliceAfterAi.replace(/\n/g, '')}`);
 
 	// The DM unpins it from the phone menu
 	await dm.locator('.phone-top-bar button[aria-label="Menu"]').click(); await dm.waitForTimeout(600);

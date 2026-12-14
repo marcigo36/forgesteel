@@ -31,7 +31,7 @@ Changes to upstream's own files are kept to a few lines, each marked `FORK:`
 | File | Change |
 |---|---|
 | `src/services/storage/storage-service-factory.ts` | Returns the Firestore storage service when the build has Firebase settings. |
-| `src/index.tsx` | Wraps the data loader in `TableGate` (sign-in and allowlist). Turns off the indent lint rule for the file so upstream's JSX needn't be re-indented. |
+| `src/index.tsx` | Wraps the data loader in `TableGate` (sign-in and allowlist), and mounts `TableAi` (keeps the AI tools' view of heroes and sourcebooks current) inside the data providers. Turns off the indent lint rule for the file so upstream's JSX needn't be re-indented. |
 | `src/components/modals/settings/settings-modal.tsx` | The Connections section (Patreon / Warehouse) becomes an Account section with sign-out. |
 | `vite.config.ts` | `base` from `FORGESTEEL_BASE`; manifest and service worker paths made relative so the app works under `/forgesteel/`; adds `tableVitePlugin` (removes upstream's analytics tag from our build). |
 | `src/enums/hero-modal-type.ts`, `src/hooks/use-modals.tsx`, `src/components/modals/hero-vitals/hero-vitals-modal.tsx`, `src/components/panels/health/health-panel.tsx` | A `Recoveries` window type that opens the Vitals window on its Recoveries side, passed down as an optional `initialPage`; the phone sheet's recoveries tile uses it. |
@@ -39,7 +39,7 @@ Changes to upstream's own files are kept to a few lines, each marked `FORK:`
 | `src/components/pages/heroes/hero-list/hero-list-page.tsx` | Adds `TablePinButton` ("Pin a Hero from the Table") to the Add menu; it shows only for directors and admins. |
 | `src/components/controls/header-text/header-text.tsx`, `src/components/panels/hero-overview/hero-overview-panel.tsx` | An optional `extraTags` slot next to the plain-text tags; hero cards put `TablePinTag` (a pinned hero's player) there. |
 | `src/contexts/data-context.tsx` | `DataManager.current`, plus `showStoredHero` and `forgetHero`: lets the storage service show heroes changed elsewhere (another device, the director) and pinned or unpinned heroes, without saving them again. |
-| `package.json`, `package-lock.json` | Adds the `firebase` dependency. |
+| `package.json`, `package-lock.json` | Adds the `firebase` and `@tabwire/page` dependencies. |
 | `.gitignore` | Ignores the Firebase emulator logs. |
 
 Without the `VITE_FIREBASE_*` variables (and in test runs), sign-in, cloud storage and the director
@@ -112,7 +112,7 @@ The deploy workflow runs the full suite this way before publishing.
 
 `scripts/fork/browser-test.mjs` runs the real app with Firebase sign-in and sync on, in Chrome, against the emulators: a
 player on a phone and a director, signed in through the auth emulator, save, pin, see each other's changes
-live, and unpin. It's the only test that runs the Firebase build in a browser, so run it after an upstream
+live (including through the AI tools), and unpin. It's the only test that runs the Firebase build in a browser, so run it after an upstream
 merge (needs Java 21 and Chrome):
 
 ```sh
@@ -178,6 +178,34 @@ roll modifiers use upstream's `RollModifierPanel`, and tapping Skills or Languag
 reference on that page, as upstream's sidebar does. The menu's "Full sheet" switches the phone back to
 upstream's page (remembered per device).
 
+## AI assistants (Tabwire)
+
+Players can let their AI assistant (Claude, ChatGPT, Claude Code, …) read and change their heroes, and
+the heroes they've pinned, while Forge Steel is open in a tab. It goes through
+[Tabwire](https://github.com/marcigo36/tabwire-mcp): each player sets up their own Tabwire relay once
+(free, on their own Cloudflare account, `npx tabwire-relay deploy`), then connects the browser in
+Settings → Account → Connect an AI assistant, and adds the address it shows to their AI app as a
+connector. Calls run in the open tab, through the same storage as the app's own saves, so the version
+checks, live updates and pinning all apply.
+
+The tools (`src/fork/ai/`) don't know the hero format; they treat the app's data as a tree of JSON:
+
+- `read(path)`: `/heroes`, `/heroes/<id>` (a computed sheet, steps and choices still open, the choices
+  made so far, and an outline of the stored hero), `/heroes/<id>/<path>` (any part of the stored hero),
+  `/library/<list>/<id>/…` (every list in the sourcebooks: ancestries, classes, kits, perks…). Anything
+  over about 24,000 characters comes back as an outline of its parts, so no result gets near the size
+  AI apps accept (Claude Code cuts tool results at 25,000 tokens).
+- `search(query, under)`: finds things by name under a path, and returns their paths.
+- `check_hero_changes` and `save_hero_changes`: JSON Patch (RFC 6902) on the stored hero; a `copy` can
+  take its `from` from the library. The changes go to a copy, then the app's own load-time upgrade
+  (`HeroUpdateLogic.updateHero`) and level-up run, and the result reports the sheet, what's still open,
+  errors, and any value the app changed or dropped. Saving needs the hero's version (a hash of its
+  content) and is refused while a hero editor is open.
+
+The AI never calls upstream's pregen converter (`PregenLogic.pregenToHero`): it loops forever on a build
+with a choice it can't fill (upstream only feeds it complete sample heroes). `heroToPregen` is safe and
+gives the "choices made" summary.
+
 ## Other pages on the same domain
 
 Every GitHub Pages project of this account shares one origin, `https://marcigo36.github.io` (the path
@@ -230,6 +258,14 @@ After each upstream sync, go through this list.
 | **The pin tag's slot.** `HeaderText` only draws its tag row when it's given `tags` (the hero card passes `[]` when the folder is hidden); `extraTags` sits in that row. | If upstream stops passing `tags` there, or moves hero cards off `HeaderText`, pinned heroes lose their player tag without any error. | Pin a hero and look at its card in the hero list. |
 | **The pin window over the Add menu.** The window is a drawer in a React root of its own, at z-index 1100, above antd's popover (1030). The Add menu closes because a click in the window counts as outside it. | If upstream turns the Add menu into something else (a modal, a page) or changes z-indexes, the window can open behind it, or the menu can stay open over it. | Add → Pin a Hero from the Table on a phone and a laptop; the browser test checks the menu closes. |
 | **What a pinned hero's "view" covers.** The director's own folder and active flag of a pinned hero are kept with the pins (`view`), not in the hero. Upstream's Party window and hero list read exactly those two fields. | If upstream adds another per-list field to heroes (a favourite, a sort order), a director setting it on a pinned hero changes the player's hero. | Check upstream's diff of `src/models/hero.ts` for new fields the hero list sets. |
+
+### AI tools (`src/fork/ai/`)
+
+| Trap | What breaks | How to check |
+|---|---|---|
+| **The builder's steps.** `missingSteps` in `hero-tools.ts` copies what upstream's builder counts as unfinished outside feature choices (name, ancestry, culture parts, career and inciting incident, class characteristics and subclasses), from `getPageState` in `hero-edit-page.tsx`. | If upstream adds a builder step, the AI isn't told it's missing; the hero still saves. | Check upstream's diff of `getPageState`. |
+| **What a change runs.** A change runs `HeroLogic.setLevel` when the level changed, then `HeroUpdateLogic.updateHero` and `updateKitDamageBonusSelections`, as upstream's level-up, load and save do. | If upstream adds work to its builder's operations that its load-time upgrade doesn't repeat, an AI change can leave a hero that differs from one built by hand. | Compare `hero-edit-page.tsx`'s set… functions with the list above. |
+| **Fields only the storage uses.** `tableVersion` is hidden from the AI and can't be changed; so can't `id`. | A new storage-only field would show to the AI and could be changed. | Add it to `PRIVATE_FIELDS` in `hero-tools.ts`. |
 
 ## Plan: offering the phone sheet upstream (later)
 

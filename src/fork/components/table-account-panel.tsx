@@ -1,5 +1,6 @@
 import { Avatar, Button, Flex, Modal, Space } from 'antd';
 import { LogoutOutlined, UserOutlined } from '@ant-design/icons';
+import { TableAiButton } from '@/fork/ai/table-ai';
 import { TableAuth } from '@/fork/table-auth';
 import { useState } from 'react';
 
@@ -52,6 +53,10 @@ export const TableAccountPanel = () => {
 			<div className='ds-text'>
 				Your heroes, homebrew and session are saved to the table's cloud storage, so they're on every device you sign in on.
 			</div>
+			<div className='ds-text'>
+				Let your AI assistant (Claude, ChatGPT…) read and change your heroes while Forge Steel is open, through your own Tabwire relay.
+			</div>
+			<TableAiButton />
 			<Button block={true} icon={<LogoutOutlined />} loading={signingOut} onClick={() => signOut()}>
 				Sign out
 			</Button>
