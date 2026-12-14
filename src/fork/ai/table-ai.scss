@@ -1,0 +1,13 @@
+// Tabwire's connect dialog in the app's look: antd's primary colour from app-theme.tsx (the light
+// theme's, which the main button's white text sits on; the dark theme's lighter link colour, which
+// only colours focus rings and the status mark), the app's font, and antd's control radius. The
+// dialog goes light or dark with the app by itself: it reads the color-scheme utils/theme.ts sets.
+tabwire-dialog {
+	--tabwire-accent: #1e5bb8;
+	--tabwire-font: 'PT Sans', Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+	--tabwire-radius: 8px;
+}
+
+:root[data-theme='dark'] tabwire-dialog {
+	--tabwire-accent: #7ba7e0;
+}

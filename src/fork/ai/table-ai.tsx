@@ -10,6 +10,8 @@ import { notification } from 'antd';
 import { useLocation } from 'react-router';
 import { useTabwire } from '@tabwire/page/react';
 
+import './table-ai.scss';
+
 // AI agents (Claude, ChatGPT, Claude Code… any MCP client) use Forge Steel through Tabwire while the
 // app is open in a tab: each player connects this browser to their own Tabwire relay once
 // (Settings → Account), adds the address it shows to their AI app, and the AI can then read and
