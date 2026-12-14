@@ -151,8 +151,9 @@ copy for these; the player is told to reload, and the newer version is kept.
 Signing out wipes this browser's offline copy first. If another tab of the app keeps it open, signing out
 stops and asks the player to close the other tabs.
 
-Not yet tried: signing in from the app installed to an iPhone home screen. Google's sign-in popup is known
-to misbehave there; if it does, players sign in in Safari instead, or we switch to the redirect sign-in.
+Signing in works in the app installed to an iPhone or iPad home screen (checked December 2026). Google's
+sign-in popup is known to misbehave in installed apps on some iOS versions; if it ever does, players sign
+in in Safari instead, or we switch to the redirect sign-in.
 
 Known gap, accepted to keep this simple: if a player edits offline, the app is closed before it
 reconnects, and meanwhile someone else changes the same hero, the offline edit is lost when the app
@@ -172,8 +173,10 @@ list never moves on its own. It takes the same props as upstream's `HeroViewPage
 opens upstream's own windows (ability card and rolls, Vitals, Resources, Inventory, ...) and reuses
 upstream panels and logic for retinue, background and every number. The Features tab is our own list
 (`phone-features.tsx`): the heroic resource and how it's gained first, then features grouped by where
-they come from, each with the start of its text; tapping opens upstream's feature window. The menu's "Full sheet"
-switches the phone back to upstream's page (remembered per device).
+they come from, each with the start of its text; tapping opens upstream's feature window. On the Hero tab,
+roll modifiers use upstream's `RollModifierPanel`, and tapping Skills or Languages opens upstream's rules
+reference on that page, as upstream's sidebar does. The menu's "Full sheet" switches the phone back to
+upstream's page (remembered per device).
 
 ## Other pages on the same domain
 
@@ -219,6 +222,14 @@ After each upstream sync, go through this list.
 | **How upstream changes heroes in memory.** Live updates go through `DataManager` (`showStoredHero`, `forgetHero`) and the heroes reducer. | If upstream renames `DataManager` or replaces its reducer, the hook needs moving; the type check flags a removed class or method. If upstream keeps more hero copies of its own (like the builder's), edits on them may need the same version check. | Type check; the browser test (live updates both ways). |
 | **Notices outside the app's tree.** `table-notices.tsx` sets antd's `ConfigProvider.config({ holderRender })` to upstream's `AppTheme`, so our notices follow light and dark theme. | If upstream renames `AppTheme`, the type check flags it. If upstream sets `ConfigProvider.config` itself, the two settings overwrite each other. | `git grep -n "ConfigProvider.config"`. |
 | **Upstream's own deploy workflows** (`digitalocean.yml`, `do-registry-cleanup.yml`). | A new upstream workflow would run in our fork and fail (it has none of upstream's secrets). | Check `.github/workflows/` for new files after a merge; disable them in the repo's Actions settings. |
+
+### Pinning (`src/fork/components/table-pin-*`)
+
+| Trap | What breaks | How to check |
+|---|---|---|
+| **The pin tag's slot.** `HeaderText` only draws its tag row when it's given `tags` (the hero card passes `[]` when the folder is hidden); `extraTags` sits in that row. | If upstream stops passing `tags` there, or moves hero cards off `HeaderText`, pinned heroes lose their player tag without any error. | Pin a hero and look at its card in the hero list. |
+| **The pin window over the Add menu.** The window is a drawer in a React root of its own, at z-index 1100, above antd's popover (1030). The Add menu closes because a click in the window counts as outside it. | If upstream turns the Add menu into something else (a modal, a page) or changes z-indexes, the window can open behind it, or the menu can stay open over it. | Add → Pin a Hero from the Table on a phone and a laptop; the browser test checks the menu closes. |
+| **What a pinned hero's "view" covers.** The director's own folder and active flag of a pinned hero are kept with the pins (`view`), not in the hero. Upstream's Party window and hero list read exactly those two fields. | If upstream adds another per-list field to heroes (a favourite, a sort order), a director setting it on a pinned hero changes the player's hero. | Check upstream's diff of `src/models/hero.ts` for new fields the hero list sets. |
 
 ## Plan: offering the phone sheet upstream (later)
 
