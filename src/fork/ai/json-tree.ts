@@ -12,6 +12,14 @@ export interface PatchOp {
 
 const unescape = (token: string) => token.replace(/~1/g, '/').replace(/~0/g, '~');
 const escape = (token: string) => token.replace(/~/g, '~0').replace(/\//g, '~1');
+// Keys that reach JavaScript's object machinery instead of the data
+const UNSAFE = new Set([ '__proto__', 'constructor', 'prototype' ]);
+const has = (node: object, key: string) => Object.prototype.hasOwnProperty.call(node, key);
+const isIndex = (token: string) => /^(0|[1-9][0-9]*)$/.test(token);
+// JSON with object keys sorted, so equal values compare equal whatever their key order
+const canonical = (value: unknown): string => JSON.stringify(value, (_, v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+	? Object.fromEntries(Object.keys(v).sort().map(k => [ k, (v as Record<string, unknown>)[k] ]))
+	: v);
 
 export const JsonTree = {
 	parse: (path: string): string[] => {
@@ -21,8 +29,16 @@ export const JsonTree = {
 		if (!path.startsWith('/')) {
 			throw new Error(`"${path}" isn't a path: paths start with "/", like "/state/staminaDamage".`);
 		}
-		return path.slice(1).split('/').map(unescape);
+		const tokens = path.slice(1).split('/').map(unescape);
+		const bad = tokens.find(t => UNSAFE.has(t));
+		if (bad) {
+			throw new Error(`"${bad}" can't be used in a path.`);
+		}
+		return tokens;
 	},
+
+	escape,
+	canonical,
 
 	join: (tokens: (string | number)[]) => tokens.map(t => '/' + escape(String(t))).join(''),
 
@@ -32,12 +48,12 @@ export const JsonTree = {
 		tokens.forEach((token, n) => {
 			const at = JsonTree.join(tokens.slice(0, n + 1));
 			if (Array.isArray(node)) {
-				const index = Number(token);
-				if (!Number.isInteger(index) || index < 0 || index >= node.length) {
+				const index = isIndex(token) ? Number(token) : -1;
+				if (index < 0 || index >= node.length) {
 					throw new Error(`Nothing at ${at}: that list has ${node.length} items (0 to ${node.length - 1}).`);
 				}
 				node = node[index];
-			} else if (node !== null && typeof node === 'object' && token in node) {
+			} else if (node !== null && typeof node === 'object' && has(node, token)) {
 				node = (node as Record<string, unknown>)[token];
 			} else {
 				throw new Error(`Nothing at ${at}.`);
@@ -66,13 +82,13 @@ export const JsonTree = {
 				const put = (value: unknown, insert: boolean) => {
 					const target = parent();
 					if (Array.isArray(target)) {
-						const index = key === '-' ? target.length : Number(key);
-						if (!Number.isInteger(index) || index < 0 || index > target.length || (!insert && index === target.length)) {
+						const index = key === '-' ? target.length : isIndex(key) ? Number(key) : -1;
+						if (index < 0 || index > target.length || (!insert && index === target.length)) {
 							fail(`there's no position ${key} in that list of ${target.length}.`);
 						}
 						target.splice(index, insert ? 0 : 1, value);
 					} else if (target !== null && typeof target === 'object') {
-						if (!insert && !(key in target)) {
+						if (!insert && !has(target, key)) {
 							fail('there\'s nothing there to replace; use add.');
 						}
 						(target as Record<string, unknown>)[key] = value;
@@ -83,13 +99,13 @@ export const JsonTree = {
 				const take = () => {
 					const target = parent();
 					if (Array.isArray(target)) {
-						const index = Number(key);
-						if (!Number.isInteger(index) || index < 0 || index >= target.length) {
+						const index = isIndex(key) ? Number(key) : -1;
+						if (index < 0 || index >= target.length) {
 							fail(`there's no position ${key} in that list of ${target.length}.`);
 						}
 						return target.splice(index, 1)[0];
 					}
-					if (target !== null && typeof target === 'object' && key in target) {
+					if (target !== null && typeof target === 'object' && has(target, key)) {
 						const value = (target as Record<string, unknown>)[key];
 						delete (target as Record<string, unknown>)[key];
 						return value;
@@ -123,6 +139,9 @@ export const JsonTree = {
 							fail('it needs a from path.');
 						}
 						const fromTokens = JsonTree.parse(op.from!);
+						if (fromTokens.length === 0 || (op.path + '/').startsWith(op.from! + '/')) {
+							fail('it can\'t move the whole document, or a value into itself.');
+						}
 						const value = JsonTree.get(doc, fromTokens);
 						const holder = JsonTree.get(doc, fromTokens.slice(0, -1));
 						const last = fromTokens[fromTokens.length - 1];
@@ -135,7 +154,7 @@ export const JsonTree = {
 						break;
 					}
 					case 'test':
-						if (JSON.stringify(JsonTree.get(doc, tokens)) !== JSON.stringify(op.value)) {
+						if (canonical(JsonTree.get(doc, tokens)) !== canonical(op.value)) {
 							fail('the value there isn\'t the one given.');
 						}
 						break;

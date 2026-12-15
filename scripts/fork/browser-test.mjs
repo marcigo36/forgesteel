@@ -118,6 +118,21 @@ try {
 	const blocked = await ai(alice, 'save_hero_changes', { id: heroID, version: saved.json?.version, changes: [ { op: 'replace', path: '/state/staminaDamage', value: 0 } ] });
 	check('the AI can\'t save while the hero editor is open', blocked.error && /editor open/.test(blocked.text), blocked.text.slice(0, 120));
 	await alice.goto(`${base}#/hero/view/${heroID}`); await alice.waitForSelector('.phone-hero-page', { timeout: 20000 });
+	// A hero window keeps its own copy of the hero, so the AI waits while one is open
+	await alice.locator('.phone-vital.stamina').click(); await alice.waitForTimeout(600);
+	const windowBlocked = await ai(alice, 'save_hero_changes', { id: heroID, version: saved.json?.version, changes: [ { op: 'replace', path: '/state/staminaDamage', value: 0 } ] });
+	check('the AI can\'t save while a hero window is open', windowBlocked.error && /window open/.test(windowBlocked.text), windowBlocked.text.slice(0, 120));
+	await alice.getByRole('button', { name: 'Close' }).last().click(); await alice.waitForTimeout(600);
+	const afterWindow = await ai(alice, 'check_hero_changes', { id: heroID, version: saved.json?.version, changes: [] });
+	check('the hero is as the AI left it, and checks work with the window closed', !afterWindow.error && afterWindow.json?.sheet, afterWindow.text.slice(0, 120));
+	// Two saves sent at once from the same version: the second must not silently overwrite the first
+	const both = await alice.evaluate(async ([ id, version ]) => {
+		const { tabwire } = await import('/src/fork/ai/table-ai.tsx');
+		const call = value => tabwire.callTool('save_hero_changes', { id, version, changes: [ { op: 'replace', path: '/state/staminaDamage', value } ] }, { asAgent: true, client: { id: 'https://claude.ai', name: 'Claude' } });
+		const results = await Promise.all([ call(1), call(2) ]);
+		return results.map(r => ({ error: !!r.isError, text: (r.content ?? []).map(c => c.text).join('') }));
+	}, [ heroID, saved.json?.version ]);
+	check('of two saves sent at once from one version, the second is refused', !both[0].error && both[1].error && /has changed/.test(both[1].text), both.map(b => b.text.slice(0, 60)).join(' | '));
 
 	// The DM, a director, on a laptop
 	const dm = await openAs('dm@gmail.com', 'Dana DM', { width: 1280, height: 800 });

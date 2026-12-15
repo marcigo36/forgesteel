@@ -5,6 +5,7 @@ import { DataService } from '@/services/data-service';
 import { ErrorBoundary } from '@/components/controls/error-boundary/error-boundary';
 import { FooterParams } from '@/components/panels/app-footer/app-footer';
 import { RulesPage } from '@/enums/rules-page';
+import { setAiWindowOpen } from '@/fork/ai/table-ai'; // FORK: AI saves wait while a hero window is open
 import { useErrorListener } from '@/hooks/use-error-listener';
 import { useHeroActions } from '@/hooks/use-hero-actions';
 import { useLibraryActions } from '@/hooks/use-library-actions';
@@ -27,6 +28,7 @@ export const Main = (props: Props) => {
 	const [ drawer, setDrawer ] = useState<ReactNode>(null);
 	const [ playerView, setPlayerView ] = useState<Window | null>(null);
 	const [ spinning, setSpinning ] = useState(false);
+	setAiWindowOpen(drawer !== null); // FORK: AI saves wait while a hero window is open
 
 	useErrorListener(event => setErrors([ ...errors, event ]));
 

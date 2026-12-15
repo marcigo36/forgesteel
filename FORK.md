@@ -35,6 +35,7 @@ Changes to upstream's own files are kept to a few lines, each marked `FORK:`
 | `src/components/modals/settings/settings-modal.tsx` | The Connections section (Patreon / Warehouse) becomes an Account section with sign-out. |
 | `vite.config.ts` | `base` from `FORGESTEEL_BASE`; manifest and service worker paths made relative so the app works under `/forgesteel/`; adds `tableVitePlugin` (removes upstream's analytics tag from our build). |
 | `src/enums/hero-modal-type.ts`, `src/hooks/use-modals.tsx`, `src/components/modals/hero-vitals/hero-vitals-modal.tsx`, `src/components/panels/health/health-panel.tsx` | A `Recoveries` window type that opens the Vitals window on its Recoveries side, passed down as an optional `initialPage`; the phone sheet's recoveries tile uses it. |
+| `src/components/main/main.tsx` | Tells the AI tools whether a window (drawer) is open, so AI saves wait until it's closed: hero windows keep their own copy of the hero and save it on each tap. |
 | `src/components/main/app-routes.tsx` | The hero view route loads `TableHeroViewPage`, which shows our phone hero sheet at 600px and narrower and upstream's `HeroViewPage` otherwise. |
 | `src/components/pages/heroes/hero-list/hero-list-page.tsx` | Adds `TablePinButton` ("Pin a Hero from the Table") to the Add menu; it shows only for directors and admins. |
 | `src/components/controls/header-text/header-text.tsx`, `src/components/panels/hero-overview/hero-overview-panel.tsx` | An optional `extraTags` slot next to the plain-text tags; hero cards put `TablePinTag` (a pinned hero's player) there. |
@@ -199,8 +200,14 @@ The tools (`src/fork/ai/`) don't know the hero format; they treat the app's data
 - `check_hero_changes` and `save_hero_changes`: JSON Patch (RFC 6902) on the stored hero; a `copy` can
   take its `from` from the library. The changes go to a copy, then the app's own load-time upgrade
   (`HeroUpdateLogic.updateHero`) and level-up run, and the result reports the sheet, what's still open,
-  errors, and any value the app changed or dropped. Saving needs the hero's version (a hash of its
-  content) and is refused while a hero editor is open.
+  errors (including values of the wrong kind, removed fields and levels outside 1 to 10), and any value
+  the app changed or dropped. Saving needs the hero's version (a hash of its content), runs one save
+  at a time, and is refused while a hero editor or any window is open (a hero window would save its
+  own older copy on the next tap). Like every save in the app, it's kept on the device first: if
+  another device changed the hero at the same moment, it becomes a conflict copy.
+
+Paths can't contain `__proto__`, `constructor` or `prototype`, so changes can't reach JavaScript's
+object machinery.
 
 The AI never calls upstream's pregen converter (`PregenLogic.pregenToHero`): it loops forever on a build
 with a choice it can't fill (upstream only feeds it complete sample heroes). `heroToPregen` is safe and
@@ -265,6 +272,7 @@ After each upstream sync, go through this list.
 |---|---|---|
 | **The builder's steps.** `missingSteps` in `hero-tools.ts` copies what upstream's builder counts as unfinished outside feature choices (name, ancestry, culture parts, career and inciting incident, class characteristics and subclasses), from `getPageState` in `hero-edit-page.tsx`. | If upstream adds a builder step, the AI isn't told it's missing; the hero still saves. | Check upstream's diff of `getPageState`. |
 | **What a change runs.** A change runs `HeroLogic.setLevel` when the level changed, then `HeroUpdateLogic.updateHero` and `updateKitDamageBonusSelections`, as upstream's level-up, load and save do. | If upstream adds work to its builder's operations that its load-time upgrade doesn't repeat, an AI change can leave a hero that differs from one built by hand. | Compare `hero-edit-page.tsx`'s set… functions with the list above. |
+| **Hero windows.** AI saves wait while Main's `drawer` is set (the `FORK:` line in `main.tsx`), because upstream's hero windows (`use-modals.tsx`) are drawers that keep a copy of the hero and save it on each tap. | If upstream opens hero windows some other way (a modal of their own, a page), an AI save made while one is open is undone by the window's next save, with no notice. | Check how `use-modals.tsx` opens hero windows; the browser test opens Vitals and checks the AI waits. |
 | **Fields only the storage uses.** `tableVersion` is hidden from the AI and can't be changed; so can't `id`. | A new storage-only field would show to the AI and could be changed. | Add it to `PRIVATE_FIELDS` in `hero-tools.ts`. |
 
 ## Plan: offering the phone sheet upstream (later)

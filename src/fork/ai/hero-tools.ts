@@ -173,7 +173,7 @@ export const assess = (hero: Hero, context: HeroToolsContext) => {
 			data: JsonTree.view(f.data, `${paths.get(f.id) ?? ''}/data`, 1500)
 		}))) ?? [];
 
-	return { sheet, missing: missingSteps(hero), openChoices, errors };
+	return { sheet, missing: attempt(errors, 'the builder\'s steps', () => missingSteps(hero)) ?? [], openChoices, errors };
 };
 
 // The builder's steps that aren't feature choices, as its pages count them (getPageState in
@@ -184,24 +184,24 @@ const missingSteps = (hero: Hero) => {
 		missing.push('A name (/name).');
 	}
 	if (!hero.ancestry) {
-		missing.push('An ancestry: copy one from /library/ancestries to /ancestry.');
+		missing.push('An ancestry: copy one (/library/ancestries/<id>) to /ancestry.');
 	}
 	if (!hero.culture) {
-		missing.push('A culture: copy one from /library/cultures to /culture.');
+		missing.push('A culture: copy one (/library/cultures/<id>) to /culture.');
 	} else {
 		([ [ 'environment', 'environments' ], [ 'organization', 'organizations' ], [ 'upbringing', 'upbringings' ] ] as const)
 			.filter(([ field ]) => !hero.culture![field])
-			.forEach(([ field, list ]) => missing.push(`The culture's ${field}: copy one from /library/${list} to /culture/${field}.`));
+			.forEach(([ field, list ]) => missing.push(`The culture's ${field}: copy one (/library/${list}/<id>) to /culture/${field}.`));
 	}
 	if (!hero.career) {
-		missing.push('A career: copy one from /library/careers to /career.');
-	} else if (!hero.career.incitingIncidents.selected) {
+		missing.push('A career: copy one (/library/careers/<id>) to /career.');
+	} else if (!hero.career.incitingIncidents?.selected) {
 		missing.push('An inciting incident: copy one of /career/incitingIncidents/options/<n> to /career/incitingIncidents/selected.');
 	}
 	if (!hero.class) {
-		missing.push('A class: copy one from /library/classes to /class.');
+		missing.push('A class: copy one (/library/classes/<id>) to /class.');
 	} else {
-		if (hero.class.characteristics.every(ch => ch.value === 0)) {
+		if ((hero.class.characteristics ?? []).every(ch => ch.value === 0)) {
 			missing.push('Characteristics: set the values in /class/characteristics.');
 		}
 		const chosen = hero.class.subclasses.filter(sc => sc.selected).length;
@@ -264,7 +264,7 @@ export const HeroTools = {
 					openChoices,
 					...(errors.length > 0 ? { errors } : {}),
 					choicesMade: build,
-					hero: JsonTree.view(hero, `/heroes/${hero.id}`, Math.floor(budget / 2))
+					hero: JsonTree.view(hero, `/heroes/${JsonTree.escape(hero.id)}`, Math.floor(budget / 2))
 				};
 			}
 			return JsonTree.view(JsonTree.get(hero, inner), path, budget, offset, limit);
@@ -276,9 +276,9 @@ export const HeroTools = {
 			}
 			const value = libraryGet(library, path);
 			if (tokens.length === 2 && Array.isArray(value)) {
-				const list = value.map(e => {
+				const list = value.map((e, n) => {
 					const el = e as { id?: string; name?: string; description?: string };
-					return { path: `/library/${tokens[1]}/${el.id ?? ''}`, name: el.name, text: el.description?.slice(0, 120) };
+					return { path: `/library/${JsonTree.escape(tokens[1])}/${el.id ? JsonTree.escape(el.id) : n}`, name: el.name, text: el.description?.slice(0, 120) };
 				});
 				return JsonTree.view(list, path, budget, offset, limit);
 			}
@@ -292,7 +292,7 @@ export const HeroTools = {
 		if (tokens[0] === 'heroes') {
 			const heroes = tokens.length > 1 ? [ HeroTools.findHero(context, tokens[1]) ] : context.heroes;
 			return heroes.flatMap(h => {
-				const base = `/heroes/${h.id}`;
+				const base = `/heroes/${JsonTree.escape(h.id)}`;
 				const inner = JsonTree.join(tokens.slice(2));
 				return JsonTree.find(JsonTree.get(stored(h), inner), query, base + inner, 40);
 			}).slice(0, 40);
@@ -305,26 +305,51 @@ export const HeroTools = {
 			// Library paths name elements by id rather than position
 			.map(f => ({ ...f, path: f.path.replace(/^\/library\/([^/]+)\/(\d+)/, (whole, list: string, index: string) => {
 				const id = (library[list]?.[Number(index)] as { id?: string } | undefined)?.id;
-				return id ? `/library/${list}/${id}` : whole;
+				return id ? `/library/${list}/${JsonTree.escape(id)}` : whole;
 			}) }));
 	},
 
 	// Applies the changes to a copy of the hero (or to a new hero) and reports what the rules engine
 	// made of them. Doesn't save.
 	edit: (context: HeroToolsContext, args: EditArgs): EditResult => {
-		const original = args.id ? stored(HeroTools.findHero(context, args.id)) : null;
+		const current = args.id ? HeroTools.findHero(context, args.id) : null;
+		const original = current ? stored(current) : null;
 		if (original && args.version && args.version !== versionOf(original)) {
 			throw new Error(`${original.name} has changed since version ${args.version} (now ${versionOf(original)}). Read it again and redo the changes.`);
 		}
+		const locked = (path?: string) => !!path && LOCKED_PATHS.some(p => path === p || path.startsWith(p + '/'));
 		args.changes.forEach(c => {
-			if (LOCKED_PATHS.some(p => c.path === p || c.path.startsWith(p + '/'))) {
-				throw new Error(`${c.path} can't be changed.`);
+			if (locked(c.path) || (c.op === 'move' && locked(c.from))) {
+				throw new Error(`${c.op === 'move' && locked(c.from) ? c.from : c.path} can't be changed.`);
 			}
 		});
 
 		const hero = original ? Utils.copy(original) : FactoryLogic.createHero();
 		const library = buildLibrary(context.sourcebooks);
 		JsonTree.applyPatch(hero, args.changes, from => from.startsWith('/library/') ? libraryGet(library, from) : undefined);
+
+		// Values of the wrong kind (a number where the hero had text, a field every hero has removed):
+		// the rules engine would take them without complaint and show a wrong sheet
+		const errors: string[] = [];
+		const blank = FactoryLogic.createHero() as unknown as Record<string, unknown>;
+		const kind = (v: unknown) => v === null || v === undefined ? 'empty' : Array.isArray(v) ? 'list' : typeof v;
+		const described = (k: string) => k === 'object' ? 'an object' : k === 'list' ? 'a list' : `a ${k}`;
+		args.changes.forEach(c => {
+			const targets = c.op === 'move' ? [ c.from!, c.path ] : [ c.path ];
+			targets.forEach(path => {
+				if (c.op === 'test' || !path) {
+					return;
+				}
+				const before = attempt([], '', () => JsonTree.get(original ?? blank, path));
+				const after = attempt([], '', () => JsonTree.get(hero, path));
+				const tokens = JsonTree.parse(path);
+				if (after === null && (c.op === 'remove' || c.op === 'move') && tokens.length === 1 && tokens[0] in blank) {
+					errors.push(`${path}: every hero has this field; set it to null instead of removing it.`);
+				} else if (kind(before) !== 'empty' && kind(after) !== 'empty' && kind(before) !== kind(after)) {
+					errors.push(`${path}: was ${described(kind(before))}, now ${described(kind(after))}.`);
+				}
+			});
+		});
 
 		// What the changes set, before the rules engine has its say
 		const intended = args.changes
@@ -333,8 +358,10 @@ export const HeroTools = {
 			.map(c => c.path.endsWith('/-') ? { ...c, path: `${c.path.slice(0, -2)}/${((attempt([], '', () => JsonTree.get(hero, c.path.slice(0, -2))) as unknown[] | null)?.length ?? 1) - 1}` } : c)
 			.map(c => ({ path: c.path, value: Utils.copy(attempt([], '', () => JsonTree.get(hero, c.path))) }));
 
-		const errors: string[] = [];
 		const level = hero.class?.level;
+		if (hero.class && (!Number.isInteger(level) || level! < 1 || level! > 10)) {
+			errors.push(`/class/level: levels run from 1 to 10, not ${JSON.stringify(level)}.`);
+		}
 		if (hero.class && level !== original?.class?.level) {
 			attempt(errors, 'setting the level', () => HeroLogic.setLevel(hero, context.options, hero.class!.level));
 		}
@@ -358,6 +385,15 @@ export const HeroTools = {
 
 		const assessed = assess(hero, context);
 		errors.push(...assessed.errors);
+
+		// The storage's own fields go back on, so its checks apply to the save as to any other
+		if (current) {
+			PRIVATE_FIELDS.forEach(f => {
+				if (f in current) {
+					(hero as unknown as Record<string, unknown>)[f] = (current as unknown as Record<string, unknown>)[f];
+				}
+			});
+		}
 
 		return {
 			hero,

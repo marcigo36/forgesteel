@@ -45,6 +45,15 @@ describe('reading', () => {
 		});
 	});
 
+	test('results stay under Tabwire\'s 40,000-character limit, even for a level 10 hero with every choice open', () => {
+		context.heroes.forEach(h => {
+			const result = tools.HeroTools.edit(context, { id: h.id, changes: [ { op: 'replace', path: '/class/level', value: 10 } ] });
+			expect(JSON.stringify(result.report).length, h.name).toBeLessThan(40000);
+			const raised = { ...context, heroes: [ result.hero ] };
+			expect(JSON.stringify(tools.HeroTools.read(raised, `/heroes/${h.id}`)).length, h.name).toBeLessThan(40000);
+		});
+	});
+
 	test('a large part comes back as an outline whose parts can be read', () => {
 		const view = tools.HeroTools.read(context, `/heroes/${heroID}/class`) as { outline?: string; fields: Record<string, unknown> };
 		expect(view.outline).toBeDefined();
@@ -88,6 +97,27 @@ describe('changing', () => {
 		expect(() => tools.HeroTools.edit(context, { id: heroID, version: 'old', changes: [] })).toThrow(/has changed/);
 		expect(() => tools.HeroTools.edit(context, { id: heroID, changes: [ { op: 'replace', path: '/id', value: 'x' } ] })).toThrow(/can't be changed/);
 		expect(() => tools.HeroTools.edit(context, { id: heroID, changes: [ { op: 'replace', path: '/nope/deeper', value: 1 } ] })).toThrow(/Change 1/);
+	});
+
+	test('values of the wrong kind, removed fields and impossible levels are errors, not saveable', () => {
+		const errorsOf = (changes: import('@/fork/ai/json-tree').PatchOp[]) => {
+			const result = tools.HeroTools.edit(context, { id: heroID, changes });
+			return result.saveable ? [] : ((result.report as unknown as Report).errors ?? []);
+		};
+		expect(errorsOf([ { op: 'replace', path: '/state/staminaDamage', value: 'lots' } ]).join()).toMatch(/was a number, now a string/);
+		expect(errorsOf([ { op: 'replace', path: '/name', value: 42 } ]).join()).toMatch(/was a string, now a number/);
+		expect(errorsOf([ { op: 'remove', path: '/culture' } ]).join()).toMatch(/set it to null/);
+		expect(errorsOf([ { op: 'replace', path: '/class/level', value: 99 } ]).join()).toMatch(/1 to 10/);
+		expect(errorsOf([ { op: 'replace', path: '/class/level', value: '5' } ]).join()).toMatch(/now a string/);
+		expect(errorsOf([ { op: 'replace', path: '/culture', value: null } ])).toEqual([]);
+	});
+
+	test('the id can\'t be moved away, and object internals can\'t be reached', () => {
+		expect(() => tools.HeroTools.edit(context, { id: heroID, changes: [ { op: 'move', from: '/id', path: '/notes' } ] })).toThrow(/can't be changed/);
+		expect(() => tools.HeroTools.edit(context, { id: heroID, changes: [ { op: 'add', path: '/__proto__/polluted', value: 1 } ] })).toThrow(/can't be used/);
+		expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+		expect(() => tools.HeroTools.read(context, `/heroes/${heroID}/constructor`)).toThrow(/can't be used/);
+		expect(() => tools.HeroTools.edit(context, { id: heroID, changes: [ { op: 'remove', path: '/toString' } ] })).toThrow(/nothing there/);
 	});
 
 	test('a new hero is built from the library, choice by choice', () => {
