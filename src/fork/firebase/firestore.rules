@@ -86,12 +86,17 @@ service cloud.firestore {
           && (hero().owner == request.auth.uid || isDirector());
       }
 
-      allow read: if isMember() && (resource.data.owner == request.auth.uid || isDirector());
+      // (A hero with nothing kept has no catalog: asking for it isn't refused)
+      allow get: if isMember() && (resource == null || resource.data.owner == request.auth.uid || isDirector());
+      allow list: if isMember() && (resource.data.owner == request.auth.uid || isDirector());
       // (The owner's name and email are labels, and follow the owner's own changes)
       allow create: if mayChangeHero() && request.resource.data.owner == hero().owner
         && request.resource.data.entries is list
         && request.resource.data.deleted is bool;
+      // (Only while the hero is still the catalog owner's: someone who later stores a hero with the same ID
+      // can't touch the old owner's catalog)
       allow update: if mayChangeHero() && request.resource.data.owner == resource.data.owner
+        && resource.data.owner == hero().owner
         && request.resource.data.entries.hasAll(resource.data.entries)
         && request.resource.data.deleted is bool;
       allow delete: if false;
@@ -101,7 +106,9 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/heroHistory/$(heroID)).data;
         }
         allow read: if isMember() && (catalog().owner == request.auth.uid || isDirector());
+        // (Written with the catalog, which must belong to the hero's owner)
         allow create: if mayChangeHero()
+          && getAfter(/databases/$(database)/documents/heroHistory/$(heroID)).data.owner == hero().owner
           && request.resource.data.data is bytes
           && request.resource.data.kind in ['daily', 'deleted', 'restore'];
         allow update, delete: if false;

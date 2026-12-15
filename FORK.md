@@ -163,6 +163,9 @@ and AI saves alike. Days are the device's local days.
 The rules let anyone who may change a hero keep a version of it, and nobody change or delete one: not a
 device, an AI, or a bug in the app. Of two devices keeping the same day's version, the first wins and
 the second is refused (quietly). The hero's owner, directors and admins can read a hero's history.
+History is tied to the hero's owner: if a deleted hero's ID is later stored by someone else (two players
+importing the same hero file), they can't touch the old owner's history, and their own versions of that
+hero aren't kept (accepted; it needs a deleted hero and a reused file).
 
 Restoring, in the app:
 - **A hero's versions:** the Restore button on the hero page (between Copy and Export), or Restore in

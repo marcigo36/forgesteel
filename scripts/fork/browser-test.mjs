@@ -100,6 +100,13 @@ try {
 	const opened = await alice.waitForSelector('.phone-hero-page', { timeout: 20000 }).then(() => true, () => false);
 	check('Alice\'s hero saves and opens (the table build no longer crashes on save)', opened);
 	await shot(alice, 'e-02-alice-hero');
+	// A player's hero with nothing kept yet: the window says so (a player can't read a catalog that isn't there
+	// unless the rules allow asking for it)
+	await alice.getByRole('button', { name: 'Menu' }).click(); await alice.waitForTimeout(500);
+	await alice.locator('.phone-menu').getByRole('button', { name: 'Restore' }).click(); await alice.waitForTimeout(1500);
+	await shot(alice, 'e-02b-alice-restore-empty');
+	check('a player\'s hero with nothing kept yet says so', await alice.getByText(/Nothing kept yet/).count() === 1 && await alice.getByText(/Couldn't load/).count() === 0);
+	await alice.keyboard.press('Escape'); await alice.waitForTimeout(500);
 
 	// Alice's AI assistant reads her hero and changes it
 	const list = await ai(alice, 'read', { path: '/heroes' });

@@ -647,6 +647,9 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		await alice.load();
 		const hero = makeHero('Kept');
 		await alice.service().putHero(hero);
+		await alice.settle();
+		// Nothing kept yet: the player is told so, instead of being refused
+		expect(await alice.service().getHeroHistory(hero.id)).toBeNull();
 		await alice.service().putHero(withNote(hero, 'two'));
 		await alice.service().putHero(withNote(hero, 'three'));
 		await alice.settle();
@@ -713,6 +716,20 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 
 		const bob = await openDevice('bob@gmail.com');
 		expect((await bob.service().getDeletedHeroes()).some(h => h.heroID === hero.id)).toBe(false);
+
+		// Someone who then stores a hero with the same ID can't touch the old owner's kept versions
+		await bob.load();
+		await bob.service().putHero({ ...makeHero('Same file'), id: hero.id });
+		await bob.settle();
+		const { fsMod: bf, db: bdb } = bob.handles;
+		await expect(bf.setDoc(bf.doc(bdb, 'heroHistory', hero.id), { owner: alice.user.uid, deleted: false }, { merge: true })).rejects.toThrow();
+		await expect(bf.setDoc(bf.doc(bdb, 'heroHistory', hero.id, 'entries', '2030-01-01'), {
+			data: bf.Bytes.fromUint8Array(new Uint8Array([ 1 ])),
+			kind: 'daily'
+		})).rejects.toThrow();
+		expect((await alice.service().getDeletedHeroes()).some(h => h.heroID === hero.id)).toBe(true);
+		await bf.deleteDoc(bf.doc(bdb, 'heroes', hero.id));
+		await bob.settle();
 
 		// Its newest deletion comes first, even after a restore earlier the same day
 		const later = makeHero('Twice');
