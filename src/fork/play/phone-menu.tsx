@@ -1,9 +1,11 @@
 import { Button, Divider, Drawer } from 'antd';
-import { CopyOutlined, EditOutlined, LayoutOutlined, LeftOutlined, PushpinOutlined, UploadOutlined } from '@ant-design/icons';
+import { CopyOutlined, EditOutlined, HistoryOutlined, LayoutOutlined, LeftOutlined, PushpinOutlined, UploadOutlined } from '@ant-design/icons';
 import { DangerButton } from '@/components/controls/danger-button/danger-button';
 import { Hero } from '@/models/hero';
 import { HeroLogic } from '@/logic/hero-logic';
 import { HeroModalType } from '@/enums/hero-modal-type';
+import { TableConfig } from '@/fork/table-config';
+import { TableHistory } from '@/fork/components/table-history-window';
 import { getPinnedOwner } from '@/fork/play/phone-layout';
 
 interface Props {
@@ -59,6 +61,7 @@ export const PhoneMenu = (props: Props) => {
 			<div className='phone-menu-actions'>
 				<Button type='text' icon={<EditOutlined />} onClick={run(props.onEdit)}>Edit</Button>
 				<Button type='text' icon={<CopyOutlined />} onClick={run(props.onCopy)}>Copy</Button>
+				{TableConfig.enabled ? <Button type='text' icon={<HistoryOutlined />} onClick={run(() => TableHistory.openHeroHistory(props.hero))}>Restore</Button> : null}
 				<Button type='text' icon={<UploadOutlined />} onClick={run(props.onExport)}>Export</Button>
 				<Button type='text' icon={<LayoutOutlined />} onClick={run(props.onFullSheet)}>Full sheet</Button>
 				<Button type='text' icon={<LeftOutlined />} onClick={run(props.onBack)}>All heroes</Button>

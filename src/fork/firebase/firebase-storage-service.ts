@@ -39,6 +39,12 @@ import { Utils } from '@/utils/utils';
  * such a change (say, in the hero builder, which keeps its own copy) is recognised and kept as a conflict
  * copy, instead of overwriting the change it never saw.
  *
+ * History: the first time a stored hero is changed on a day, its version from before the change is kept
+ * as heroHistory/{heroID}/entries/{date}; its last version is kept when it's deleted, and its current
+ * version when an older one is restored over it. The rules
+ * let these be created and never changed or deleted; heroHistory/{heroID} lists them (and whether the
+ * hero is deleted), so the app can offer to restore one.
+ *
  * Directors and admins can read and save every hero, and pin other players' heroes to their own list.
  * A pinned hero keeps its owner; where the director files it, and whether it's shown as active, is the
  * director's own (kept with their pins, not in the hero). Deleting it only unpins it.
@@ -107,6 +113,33 @@ export interface TableHeroSummary {
 	pinned: boolean;
 }
 
+// A kept version of a hero: before its first change of a day ("2026-12-14"), its last version when it
+// was deleted ("2026-12-14-deleted-150212"), or the version an older one was restored over
+// ("2026-12-14-restore-150212")
+export interface HistoryEntry {
+	id: string;
+	name: string;
+	kind: 'daily' | 'deleted' | 'restore';
+	// "Level 3 Dwarf Fury", as it was
+	description?: string;
+}
+
+export interface HeroHistory {
+	heroID: string;
+	name: string;
+	ownerName: string;
+	deleted: boolean;
+	entries: HistoryEntry[];
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const localDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+// When an entry was kept, as text that sorts: a day's version is from before that day's changes
+const entryTime = (id: string) => {
+	const time = id.slice(-6);
+	return `${id.slice(0, 10)} ${id.length > 10 && /^\d{6}$/.test(time) ? time : '000000'}`;
+};
+
 export class FirebaseStorageService implements StorageService {
 	private static singleton: FirebaseStorageService | null = null;
 
@@ -134,6 +167,10 @@ export class FirebaseStorageService implements StorageService {
 	private readonly conflictCopies = new Map<string, { copy: Hero, writeID: string }>();
 	// Heroes deleted in this tab: a refused save still in flight mustn't bring one back as a conflict copy
 	private readonly deletedHere = new Set<string>();
+	// Heroes whose version from before today's first change this tab has kept (or found kept): "id:day"
+	private readonly keptToday = new Set<string>();
+	// The current time; tests move it to another day
+	now = () => new Date();
 	// Other players' heroes this user has pinned
 	private readonly pinned = new Map<string, PinnedHero>();
 	private readonly pinListeners = new Map<string, () => void>();
@@ -296,6 +333,9 @@ export class FirebaseStorageService implements StorageService {
 			return stored;
 		}
 
+		// The version this save replaces is kept, if it's the first change of the day
+		this.keepVersion(hero.id, 'daily');
+
 		// (Saved again after being deleted here: an imported hero file, say)
 		this.deletedHere.delete(hero.id);
 		// A first save is refused only if the ID is taken: hero IDs come from hero files, so two players who
@@ -324,12 +364,175 @@ export class FirebaseStorageService implements StorageService {
 		}
 
 		const { fsMod, db } = this.handles;
+		// Its last version is kept, sent before the deletion
+		this.keepVersion(id, 'deleted');
 		this.forget(id);
 		this.deletedHere.add(id);
 		// Not awaited, so deleting works offline; the delete is sent when the connection comes back
 		fsMod.deleteDoc(fsMod.doc(db, 'heroes', id))
 			.catch(err => TableNotices.saveFailed('the deletion', err));
 	}
+
+	// #region History
+
+	/**
+	 * Keeps the stored version of a hero: before its first change of the day ('daily'), or as it's deleted.
+	 * Never awaited, so saving and deleting still work offline. A day's version that another tab or
+	 * device already kept is left as it is (the rules refuse a second one).
+	 */
+	private keepVersion(id: string, kind: HistoryEntry['kind']) {
+		const previous = this.latest.get(id);
+		if (!previous || !this.heads.has(id)) {
+			// Never stored: there's nothing to keep
+			return;
+		}
+		const now = this.now();
+		const day = localDay(now);
+		if (kind === 'daily') {
+			if (this.keptToday.has(`${id}:${day}`)) {
+				return;
+			}
+			this.keptToday.add(`${id}:${day}`);
+		}
+
+		const { fsMod, db } = this.handles;
+		const user = this.user ?? TableAuth.currentUser;
+		const pin = this.pinned.get(id);
+		const stored = pin ? { ...withoutVersion(previous), folder: pin.folder, isActive: pin.active } : withoutVersion(previous);
+		let description = '';
+		try {
+			description = HeroLogic.getHeroDescription(previous);
+		} catch {
+			// Only a label
+		}
+		const entry: HistoryEntry = {
+			id: kind === 'daily' ? day : `${day}-${kind}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`,
+			name: previous.name,
+			kind: kind,
+			description: description
+		};
+		const catalogRef = fsMod.doc(db, 'heroHistory', id);
+		const entryRef = fsMod.doc(db, 'heroHistory', id, 'entries', entry.id);
+		const write = () => {
+			const batch = fsMod.writeBatch(db);
+			batch.set(catalogRef, {
+				owner: pin ? pin.owner : user.uid,
+				ownerEmail: pin ? pin.ownerEmail : user.email,
+				ownerName: pin ? pin.ownerName : user.name,
+				name: previous.name,
+				deleted: kind === 'deleted',
+				entries: fsMod.arrayUnion(entry),
+				updatedAt: fsMod.serverTimestamp()
+			}, { merge: true });
+			batch.set(entryRef, {
+				name: previous.name,
+				kind: kind,
+				writeID: (previous as VersionedHero).tableVersion ?? null,
+				format: BLOB_FORMAT,
+				data: fsMod.Bytes.fromUint8Array(BlobCodec.encode(stored)),
+				by: user.uid,
+				byName: user.name,
+				savedAt: fsMod.serverTimestamp()
+			});
+			return batch.commit();
+		};
+		const quiet = () => {
+			// Refused: today's version was already kept (by another tab or device), which is the one to keep
+		};
+
+		if (kind !== 'daily') {
+			// Queued now, so it reaches the server before the deletion or the restored version
+			write().catch(quiet);
+			return;
+		}
+		fsMod.getDoc(entryRef)
+			.then(d => d.exists(), () => false)
+			.then(exists => exists ? undefined : write())
+			.catch(quiet);
+	}
+
+	/** The versions kept of a hero, newest first; null if none were. */
+	async getHeroHistory(id: string): Promise<HeroHistory | null> {
+		const { fsMod, db } = this.handles;
+		const snap = await fsMod.getDoc(fsMod.doc(db, 'heroHistory', id));
+		return snap.exists() ? this.toHistory(id, snap.data()) : null;
+	}
+
+	/** This user's deleted heroes that have a kept version; each one's newest deletion comes first. */
+	async getDeletedHeroes(): Promise<HeroHistory[]> {
+		const { fsMod, db } = this.handles;
+		const snap = await fsMod.getDocs(fsMod.query(
+			fsMod.collection(db, 'heroHistory'),
+			fsMod.where('owner', '==', this.uid),
+			fsMod.where('deleted', '==', true)
+		));
+		return snap.docs
+			.map(d => this.toHistory(d.id, d.data()))
+			// One restored on another device (and not marked yet) isn't deleted
+			.filter(h => !this.latest.has(h.heroID))
+			.map(h => ({ ...h, entries: [ ...h.entries.filter(e => e.kind === 'deleted'), ...h.entries.filter(e => e.kind !== 'deleted') ] }))
+			.filter(h => h.entries[0]?.kind === 'deleted');
+	}
+
+	/** A kept version of a hero, brought up to date as a hero loaded from storage is. */
+	async getHistoryVersion(id: string, entryID: string): Promise<Hero> {
+		const { fsMod, db } = this.handles;
+		const snap = await fsMod.getDoc(fsMod.doc(db, 'heroHistory', id, 'entries', entryID));
+		if (!snap.exists()) {
+			throw new Error('That version isn\'t there any more.');
+		}
+		const hero = BlobCodec.decode<Hero>((snap.data().data as import('firebase/firestore').Bytes).toUint8Array());
+		HeroUpdateLogic.updateHero(hero, this.sourcebooks);
+		return hero;
+	}
+
+	/**
+	 * A kept version of a hero in its list, ready to be saved over the current one: it keeps the hero's
+	 * folder and visibility as they are now. The current version is kept first, so a restore can be undone.
+	 */
+	async prepareRestore(id: string, entryID: string): Promise<Hero> {
+		const current = this.latest.get(id);
+		if (!current) {
+			throw new Error('That hero isn\'t in your list.');
+		}
+		const restored = await this.getHistoryVersion(id, entryID) as VersionedHero;
+		this.keepVersion(id, 'restore');
+		// Today's first change is this restore, and its version was just kept
+		this.keptToday.add(`${id}:${localDay(this.now())}`);
+		const shown = this.latest.get(id) ?? current;
+		restored.id = id;
+		restored.folder = shown.folder;
+		restored.isActive = shown.isActive;
+		restored.tableVersion = (shown as VersionedHero).tableVersion;
+		return restored;
+	}
+
+	/** Whether this user's list has a hero with this ID */
+	hasHero(id: string) {
+		return this.latest.has(id);
+	}
+
+	/** Marks a deleted hero as restored (call after saving it again). */
+	markRestored(id: string) {
+		const { fsMod, db } = this.handles;
+		fsMod.setDoc(fsMod.doc(db, 'heroHistory', id), { deleted: false, updatedAt: fsMod.serverTimestamp() }, { merge: true })
+			.catch(() => {
+				// Only the list of deleted heroes is affected: it filters out heroes that are back anyway
+			});
+	}
+
+	private toHistory(id: string, data: Record<string, unknown>): HeroHistory {
+		const entries = (Array.isArray(data.entries) ? data.entries : []) as HistoryEntry[];
+		return {
+			heroID: id,
+			name: String(data.name ?? ''),
+			ownerName: String(data.ownerName ?? ''),
+			deleted: data.deleted === true,
+			entries: [ ...entries ].sort((a, b) => entryTime(b.id).localeCompare(entryTime(a.id)))
+		};
+	}
+
+	// #endregion
 
 	/**
 	 * Every hero at the table except this user's own, for a director to choose which to pin.

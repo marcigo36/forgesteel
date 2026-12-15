@@ -642,6 +642,163 @@ describe.skipIf(!FIRESTORE_HOST || !AUTH_HOST)('FirebaseStorageService on the em
 		expect((await check.load()).find(h => h.id === hero.id)?.state.notes).toBe('from the DM');
 	});
 
+	test('each day, a hero\'s version from before its first change is kept, once; nobody can change or delete it', async () => {
+		const alice = await openDevice('alice@gmail.com');
+		await alice.load();
+		const hero = makeHero('Kept');
+		await alice.service().putHero(hero);
+		await alice.service().putHero(withNote(hero, 'two'));
+		await alice.service().putHero(withNote(hero, 'three'));
+		await alice.settle();
+		const history = () => alice.service().getHeroHistory(hero.id);
+		await until(async () => ((await history())?.entries.length ?? 0) === 1, 'today\'s version');
+		const today = (await history())!.entries[0];
+		expect(today.kind).toBe('daily');
+		// The version from before the day's first change: the first save, without a note
+		expect((await alice.service().getHistoryVersion(hero.id, today.id)).state.notes).toBe('');
+
+		// Another device's first change of the same day keeps nothing more
+		const phone = await openDevice('alice@gmail.com');
+		await phone.load();
+		await phone.service().putHero(withNote(phone.display.find(hero.id)!, 'four'));
+		await phone.settle();
+		await new Promise(resolve => setTimeout(resolve, 500));
+		expect((await history())!.entries.length).toBe(1);
+		expect((await alice.service().getHistoryVersion(hero.id, today.id)).state.notes).toBe('');
+
+		// The next day's first change keeps that day's starting version
+		await phone.load();
+		phone.service().now = () => new Date(Date.now() + 24 * 60 * 60 * 1000);
+		await phone.service().putHero(withNote(phone.display.find(hero.id)!, 'five'));
+		await phone.settle();
+		await until(async () => ((await history())?.entries.length ?? 0) === 2, 'the next day\'s version');
+		const next = (await history())!.entries[0];
+		expect((await alice.service().getHistoryVersion(hero.id, next.id)).state.notes).toBe('four');
+
+		// The rules: kept versions can't be changed or deleted, by anyone
+		const { fsMod, db } = alice.handles;
+		const entryRef = fsMod.doc(db, 'heroHistory', hero.id, 'entries', today.id);
+		await expect(fsMod.setDoc(entryRef, { data: fsMod.Bytes.fromUint8Array(new Uint8Array([ 1 ])), kind: 'daily' })).rejects.toThrow();
+		await expect(fsMod.deleteDoc(entryRef)).rejects.toThrow();
+		await expect(fsMod.deleteDoc(fsMod.doc(db, 'heroHistory', hero.id))).rejects.toThrow();
+		await expect(fsMod.setDoc(fsMod.doc(db, 'heroHistory', hero.id), { entries: [] }, { merge: true })).rejects.toThrow();
+		const dm = await openDevice('dm@gmail.com', 'director');
+		await expect(dm.handles.fsMod.deleteDoc(dm.handles.fsMod.doc(dm.handles.db, 'heroHistory', hero.id, 'entries', today.id))).rejects.toThrow();
+		expect((await dm.service().getHeroHistory(hero.id))?.entries.length).toBe(2);
+
+		// Other players can't read it, or keep versions of someone else's hero
+		const bob = await openDevice('bob@gmail.com');
+		await expect(bob.service().getHeroHistory(hero.id)).rejects.toThrow();
+		await expect(bob.handles.fsMod.setDoc(bob.handles.fsMod.doc(bob.handles.db, 'heroHistory', hero.id, 'entries', '2030-01-01'), {
+			data: bob.handles.fsMod.Bytes.fromUint8Array(new Uint8Array([ 1 ])),
+			kind: 'daily'
+		})).rejects.toThrow();
+	});
+
+	test('a deleted hero keeps its last version, and its owner can restore it', async () => {
+		const alice = await openDevice('alice@gmail.com');
+		await alice.load();
+		const hero = makeHero('Gone');
+		await alice.service().putHero(hero);
+		await alice.service().putHero(withNote(hero, 'last words'));
+		await alice.settle();
+		await alice.service().deleteHero(hero.id);
+		await alice.settle();
+
+		await until(async () => (await alice.service().getDeletedHeroes()).some(h => h.heroID === hero.id), 'the deleted hero');
+		const deleted = (await alice.service().getDeletedHeroes()).find(h => h.heroID === hero.id)!;
+		expect(deleted.entries[0].kind).toBe('deleted');
+		const restored = await alice.service().getHistoryVersion(hero.id, deleted.entries[0].id);
+		expect(restored.state.notes).toBe('last words');
+
+		const bob = await openDevice('bob@gmail.com');
+		expect((await bob.service().getDeletedHeroes()).some(h => h.heroID === hero.id)).toBe(false);
+
+		// Its newest deletion comes first, even after a restore earlier the same day
+		const later = makeHero('Twice');
+		await alice.service().putHero(later);
+		await alice.service().putHero(withNote(later, 'v2'));
+		await alice.settle();
+		await alice.load();
+		const kept = await until(async () => ((await alice.service().getHeroHistory(later.id))?.entries.length ?? 0) === 1, 'the kept version')
+			.then(() => alice.service().getHeroHistory(later.id));
+		await alice.service().putHero(await alice.service().prepareRestore(later.id, kept!.entries[0].id));
+		await alice.settle();
+		await new Promise(resolve => setTimeout(resolve, 1100));
+		await alice.service().deleteHero(later.id);
+		await alice.settle();
+		await until(async () => (await alice.service().getDeletedHeroes()).some(h => h.heroID === later.id), 'the second deleted hero');
+		const twice = (await alice.service().getDeletedHeroes()).find(h => h.heroID === later.id)!;
+		expect(twice.entries.map(e => e.kind)).toEqual([ 'deleted', 'restore', 'daily' ]);
+		expect((await alice.service().getHistoryVersion(later.id, twice.entries[0].id)).state.notes).toBe('');
+
+		// Restored with its own ID, it's no longer listed as deleted
+		alice.service();
+		await alice.service().putHero(restored);
+		alice.service().markRestored(hero.id);
+		await alice.settle();
+		expect((await alice.service().getDeletedHeroes()).some(h => h.heroID === hero.id)).toBe(false);
+		const laptop = await openDevice('alice@gmail.com');
+		expect((await laptop.load()).find(h => h.id === hero.id)?.state.notes).toBe('last words');
+		expect(notices.saveFailed).toEqual([]);
+	});
+
+	test('restoring an older version keeps the current one first, so the restore can be undone', async () => {
+		const alice = await openDevice('alice@gmail.com');
+		await alice.load();
+		const hero = makeHero('Undo');
+		hero.folder = 'Party';
+		await alice.service().putHero(hero);
+		await alice.service().putHero(withNote(hero, 'good'));
+		await alice.settle();
+		await alice.load();
+		await alice.service().putHero(withNote(alice.display.find(hero.id)!, 'bad AI change'));
+		await alice.settle();
+		await until(async () => ((await alice.service().getHeroHistory(hero.id))?.entries.length ?? 0) === 1, 'the kept version');
+		await alice.load();
+
+		// Today's kept version is from before the day's first change; restore it
+		const kept = (await alice.service().getHeroHistory(hero.id))!.entries[0];
+		const restored = await alice.service().prepareRestore(hero.id, kept.id);
+		expect(restored.folder).toBe('Party');
+		await alice.service().putHero(restored);
+		await alice.settle();
+		expect(notices.conflictCopySaved).toEqual([]);
+		expect(notices.saveFailed).toEqual([]);
+		expect((await readStoredHero(hero.id))?.state.notes).toBe('');
+
+		// The version it replaced is kept, and can itself be restored
+		await until(async () => (await alice.service().getHeroHistory(hero.id))!.entries.some(e => e.kind === 'restore'), 'the version before the restore');
+		const before = (await alice.service().getHeroHistory(hero.id))!.entries.find(e => e.kind === 'restore')!;
+		expect((await alice.service().getHistoryVersion(hero.id, before.id)).state.notes).toBe('bad AI change');
+		expect(before.description).toBe('Hero');
+
+		// Another device sees the restored version
+		const phone = await openDevice('alice@gmail.com');
+		expect((await phone.load()).find(h => h.id === hero.id)?.state.notes).toBe('');
+	});
+
+	test('a director\'s change to a pinned hero keeps its version too, for its owner to see', async () => {
+		const alice = await openDevice('alice@gmail.com');
+		const hero = makeHero('Shared');
+		await alice.service().putHero(hero);
+		await alice.settle();
+
+		const dm = await openDevice('dm@gmail.com', 'director');
+		await dm.load();
+		await dm.service().pin(hero.id, '');
+		await dm.settle();
+		await dm.load();
+		await dm.service().putHero(withNote(dm.display.find(hero.id)!, 'from the DM'));
+		await dm.settle();
+
+		alice.service();
+		await until(async () => ((await alice.service().getHeroHistory(hero.id))?.entries.length ?? 0) === 1, 'the kept version');
+		const history = (await alice.service().getHeroHistory(hero.id))!;
+		expect(history.ownerName).toBe('alice@gmail.com');
+		expect((await alice.service().getHistoryVersion(hero.id, history.entries[0].id)).state.notes).toBe('');
+	});
+
 	test('a save refused because the player was signed out says so, instead of making a conflict copy', async () => {
 		const a = await openDevice('alice@gmail.com');
 		const hero = makeHero('Signed out');

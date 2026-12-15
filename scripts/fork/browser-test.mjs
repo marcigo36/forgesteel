@@ -223,6 +223,73 @@ try {
 	await alice.goto(`${base}#/hero/view/${heroID}`);
 	const aliceStill = await alice.waitForSelector('.phone-hero-page', { timeout: 20000 }).then(() => true, () => false);
 	check('Alice\'s hero is untouched', aliceStill && (await alice.locator('.phone-hero-name').innerText()).toLowerCase() === 'lliarion');
+
+	// Kept versions: the hero was changed today (by the AIs and the DM), so its version from before is kept
+	const stored = () => alice.evaluate(async id => {
+		const { FirebaseStorageService } = await import('/src/fork/firebase/firebase-storage-service.ts');
+		const s = FirebaseStorageService.instance();
+		return (await s.getHeroHistory(id))?.entries ?? [];
+	}, heroID);
+	const stateNow = async () => (await ai(alice, 'read', { path: `/heroes/${heroID}/state` })).text;
+	await alice.getByRole('button', { name: 'Menu' }).click(); await alice.waitForTimeout(500);
+	await alice.locator('.phone-menu').getByRole('button', { name: 'Restore' }).click(); await alice.waitForTimeout(1500);
+	await shot(alice, 'e-11-alice-restore-window');
+	const rows = alice.locator('.table-history-row');
+	check('the phone menu\'s Restore lists the kept versions', await rows.count() >= 1 && await rows.first().getByText(/Before the changes of/).count() === 1, `${await rows.count()} rows`);
+	const entriesBefore = (await stored()).length;
+	await rows.first().getByRole('button', { name: 'Restore' }).click(); await alice.waitForTimeout(400);
+	await shot(alice, 'e-12-alice-restore-confirm');
+	await alice.locator('.ant-popconfirm').getByRole('button', { name: 'Restore' }).click();
+	const restoredNote = await alice.getByText(/is back as it was/).waitFor({ timeout: 15000 }).then(() => true, () => false);
+	await shot(alice, 'e-12b-after-restore');
+	check('restoring says so and closes the window', restoredNote && await alice.locator('.table-history-list').isVisible().then(v => !v, () => true));
+	await alice.waitForTimeout(1500);
+	const afterEntries = await stored();
+	check('the version it replaced is kept first, so the restore can be undone', afterEntries.length === entriesBefore + 1 && afterEntries.some(e => e.kind === 'restore'), afterEntries.map(e => e.id).join(', '));
+	await dm.goto(`${base}#/hero`); await dm.waitForSelector('.app-footer', { timeout: 20000 });
+
+	// The desktop bar: Restore sits between Copy and Export
+	const copyID = (await ai(dm, 'read', { path: '/heroes' })).json?.find(h => h.name === 'Lliarion (copy)')?.id ?? null;
+	if (copyID) {
+		await dm.goto(`${base}#/hero/view/${copyID}`); await dm.waitForTimeout(2000);
+		const labels = (await dm.locator('.hero-view-page .app-header button').allInnerTexts()).map(t => t.trim()).filter(Boolean);
+		const at = n => labels.indexOf(n);
+		check('on desktop, Restore sits between Copy and Export', at('Copy') >= 0 && at('Restore') === at('Copy') + 1 && at('Export') === at('Restore') + 1, labels.join(' | '));
+		// (The import step's notice may still be up, over the bar)
+		for (const close of await dm.locator('.ant-notification-notice-close').all()) {
+			await close.click().catch(() => {});
+		}
+		await dm.waitForTimeout(500);
+		await dm.locator('.hero-view-page .app-header').getByRole('button', { name: 'Restore' }).click({ timeout: 8000 }); await dm.waitForTimeout(1500);
+		await shot(dm, 'e-13-dm-restore-empty');
+		check('a hero with nothing kept yet says so', await dm.getByText(/Nothing kept yet/).count() === 1);
+		await dm.keyboard.press('Escape'); await dm.waitForTimeout(500);
+	} else {
+		check('on desktop, Restore sits between Copy and Export', false, 'the DM\'s copy is missing');
+	}
+
+	// Alice deletes her hero, then brings it back from the Add menu
+	const stateBefore = await stateNow();
+	await alice.goto(`${base}#/hero/view/${heroID}`); await alice.waitForSelector('.phone-hero-page', { timeout: 20000 });
+	await alice.getByRole('button', { name: 'Menu' }).click(); await alice.waitForTimeout(500);
+	await alice.locator('.phone-menu').getByRole('button', { name: /Delete hero/ }).click(); await alice.waitForTimeout(400);
+	await alice.locator('.ant-popover:not(.ant-popover-hidden), .ant-popconfirm').getByRole('button', { name: /Delete/ }).last().click(); await alice.waitForTimeout(1000);
+	await alice.goto(`${base}#/hero`); await alice.waitForSelector('.app-footer', { timeout: 20000 }); await alice.waitForTimeout(1500);
+	check('the deleted hero is gone from Alice\'s list', await alice.locator('.hero-overview-panel', { hasText: 'LLIARION' }).count() === 0);
+	await alice.locator('.hero-list-page .app-header button:has(.anticon-plus)').first().click(); await alice.waitForTimeout(600);
+	await alice.getByRole('button', { name: 'Restore a Deleted Hero' }).click(); await alice.waitForTimeout(1500);
+	await shot(alice, 'e-14-alice-deleted-heroes');
+	const deletedRow = alice.locator('.table-history-row', { hasText: 'Lliarion' });
+	check('the Add menu lists the deleted hero', await deletedRow.count() === 1 && await deletedRow.getByText(/Deleted on/).count() === 1);
+	await deletedRow.getByRole('button', { name: 'Restore' }).click();
+	const back = await alice.getByText(/Lliarion is back/).waitFor({ timeout: 15000 }).then(() => true, () => false);
+	await alice.waitForTimeout(1500);
+	check('the Add menu closes behind the window', await alice.locator('.ant-popover:not(.ant-popover-hidden)').count() === 0);
+	check('restoring it brings it back as it was when deleted', back && await stateNow() === stateBefore, (await stateNow()).slice(0, 80));
+	await alice.goto(`${base}#/hero`); await alice.waitForSelector('.app-footer', { timeout: 20000 }); await alice.waitForTimeout(800);
+	await alice.locator('.hero-list-page .app-header button:has(.anticon-plus)').first().click(); await alice.waitForTimeout(600);
+	await alice.getByRole('button', { name: 'Restore a Deleted Hero' }).click(); await alice.waitForTimeout(1500);
+	check('a restored hero is no longer listed as deleted', await alice.getByText(/no deleted heroes/).count() === 1);
 } catch (e) {
 	check('script step', false, e.message.split('\n')[0]);
 }

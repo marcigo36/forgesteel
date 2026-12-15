@@ -29,6 +29,7 @@ import { RulesPage } from '@/enums/rules-page';
 import { Sourcebook } from '@/models/sourcebook';
 import { StandardAbilitiesPage } from '@/components/pages/heroes/hero-sheet/standard-abilities-page';
 import { SummoningInfo } from '@/models/summon';
+import { TableHistory } from '@/fork/components/table-history-window'; // FORK: restore a kept version
 import { Title } from '@/models/title';
 import { ViewSelector } from '@/components/panels/view-selector/view-selector';
 import { useHeroes } from '@/contexts/data-context';
@@ -177,6 +178,7 @@ export const HeroViewPage = (props: Props) => {
 						buttons={[
 							{ type: 'button', label: isSmall ? undefined : 'Edit', icon: <EditOutlined />, onClick: () => navigation.goToHeroEdit(heroID!, 'details') },
 							{ type: 'button', label: isSmall ? undefined : 'Copy', icon: <CopyOutlined />, onClick: () => props.copyHero(hero) },
+							TableHistory.button(hero, isSmall), // FORK: restore a kept version
 							{
 								type: 'dropdown',
 								label: isSmall ? undefined : 'Export',

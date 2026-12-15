@@ -37,7 +37,8 @@ Changes to upstream's own files are kept to a few lines, each marked `FORK:`
 | `src/enums/hero-modal-type.ts`, `src/hooks/use-modals.tsx`, `src/components/modals/hero-vitals/hero-vitals-modal.tsx`, `src/components/panels/health/health-panel.tsx` | A `Recoveries` window type that opens the Vitals window on its Recoveries side, passed down as an optional `initialPage`; the phone sheet's recoveries tile uses it. |
 | `src/components/main/main.tsx` | Tells the AI tools whether a window (drawer) is open, so AI saves wait until it's closed: hero windows keep their own copy of the hero and save it on each tap. |
 | `src/components/main/app-routes.tsx` | The hero view route loads `TableHeroViewPage`, which shows our phone hero sheet at 600px and narrower and upstream's `HeroViewPage` otherwise. |
-| `src/components/pages/heroes/hero-list/hero-list-page.tsx` | Adds `TablePinButton` ("Pin a Hero from the Table") to the Add menu; it shows only for directors and admins. |
+| `src/components/pages/heroes/hero-list/hero-list-page.tsx` | Adds `TablePinButton` ("Pin a Hero from the Table", directors and admins only) and `TableRestoreDeletedButton` ("Restore a Deleted Hero") to the Add menu. |
+| `src/components/pages/heroes/hero-view/hero-view-page.tsx` | Adds a Restore button (`TableHistory.button`) to the hero page's bar, between Copy and Export. |
 | `src/components/controls/header-text/header-text.tsx`, `src/components/panels/hero-overview/hero-overview-panel.tsx` | An optional `extraTags` slot next to the plain-text tags; hero cards put `TablePinTag` (a pinned hero's player) there. |
 | `src/contexts/data-context.tsx` | `DataManager.current`, plus `showStoredHero` and `forgetHero`: lets the storage service show heroes changed elsewhere (another device, the director) and pinned or unpinned heroes, without saving them again. |
 | `package.json`, `package-lock.json` | Adds the `firebase` and `@tabwire/page` dependencies. |
@@ -148,6 +149,29 @@ second one's first save is refused, and their hero is kept as "<name> (copy)", w
 Session, homebrew sourcebooks and sourcebook settings are saved whole, with the same check: each save
 names the version it replaces, and the rules refuse it if another device has saved since. There is no
 copy for these; the player is told to reload, and the newer version is kept.
+
+### Kept versions (history)
+
+The first time a hero is changed on a day, its version from before the change is kept as
+`heroHistory/{heroID}/entries/{YYYY-MM-DD}`. A hero nobody changes gets nothing. Its last version is also
+kept when it's deleted (`…-deleted-HHMMSS`), and its current version before an older one is restored
+over it (`…-restore-HHMMSS`), so a restore can be undone. `heroHistory/{heroID}` lists the entries
+(name, "Level 3 Dwarf Fury", kind) and says whether the hero is deleted; it stays when the hero is
+deleted. Every save goes through the storage service, so this covers players, directors, pinned heroes
+and AI saves alike. Days are the device's local days.
+
+The rules let anyone who may change a hero keep a version of it, and nobody change or delete one: not a
+device, an AI, or a bug in the app. Of two devices keeping the same day's version, the first wins and
+the second is refused (quietly). The hero's owner, directors and admins can read a hero's history.
+
+Restoring, in the app:
+- **A hero's versions:** the Restore button on the hero page (between Copy and Export), or Restore in
+  the phone sheet's ⋯ menu. Restoring replaces the hero's content and keeps its folder and visibility.
+- **Deleted heroes:** Add → Restore a Deleted Hero lists the player's own deleted heroes, as they were
+  when deleted. A restored hero goes back to its folder.
+
+It runs in the app, so a bug there could skip keeping a version; it can't damage one already kept.
+Nothing ever removes old versions; at this table's size they stay far inside Firestore's free limits.
 
 Signing out wipes this browser's offline copy first. If another tab of the app keeps it open, signing out
 stops and asks the player to close the other tabs.
@@ -265,6 +289,13 @@ After each upstream sync, go through this list.
 | **The pin tag's slot.** `HeaderText` only draws its tag row when it's given `tags` (the hero card passes `[]` when the folder is hidden); `extraTags` sits in that row. | If upstream stops passing `tags` there, or moves hero cards off `HeaderText`, pinned heroes lose their player tag without any error. | Pin a hero and look at its card in the hero list. |
 | **The pin window over the Add menu.** The window is a drawer in a React root of its own, at z-index 1100, above antd's popover (1030). The Add menu closes because a click in the window counts as outside it. | If upstream turns the Add menu into something else (a modal, a page) or changes z-indexes, the window can open behind it, or the menu can stay open over it. | Add → Pin a Hero from the Table on a phone and a laptop; the browser test checks the menu closes. |
 | **What a pinned hero's "view" covers.** The director's own folder and active flag of a pinned hero are kept with the pins (`view`), not in the hero. Upstream's Party window and hero list read exactly those two fields. | If upstream adds another per-list field to heroes (a favourite, a sort order), a director setting it on a pinned hero changes the player's hero. | Check upstream's diff of `src/models/hero.ts` for new fields the hero list sets. |
+
+### Kept versions (`src/fork/components/table-history-window.tsx`)
+
+| Trap | What breaks | How to check |
+|---|---|---|
+| **The Restore button in the hero bar.** It's one entry in upstream's `ButtonGroup` list in `hero-view-page.tsx`. | Not silent: if upstream reworks that bar, the merge conflicts there. If it moves the bar elsewhere, the button goes with the list or is lost; the browser test checks it sits between Copy and Export. | Run `scripts/fork/browser-test.mjs`. |
+| **Restore Deleted Hero in the Add menu.** It sits next to the pin button and shares its trap: a drawer in its own React root above the Add menu's popover. | As for the pin window. | The browser test opens it from the Add menu and restores a hero. |
 
 ### AI tools (`src/fork/ai/`)
 
