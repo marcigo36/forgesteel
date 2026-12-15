@@ -378,7 +378,7 @@ export class FirebaseStorageService implements StorageService {
 	/**
 	 * Keeps the stored version of a hero: before its first change of the day ('daily'), or as it's deleted.
 	 * Never awaited, so saving and deleting still work offline. A day's version that another tab or
-	 * device already kept is left as it is (the rules refuse a second one).
+	 * device already kept is left as it is: the rules refuse a second one.
 	 */
 	private keepVersion(id: string, kind: HistoryEntry['kind']) {
 		const previous = this.latest.get(id);
@@ -436,19 +436,11 @@ export class FirebaseStorageService implements StorageService {
 			});
 			return batch.commit();
 		};
-		const quiet = () => {
+		// Queued now, so it reaches the server before the change, deletion or restored version that follows
+		// (and survives the tab closing straight after)
+		write().catch(() => {
 			// Refused: today's version was already kept (by another tab or device), which is the one to keep
-		};
-
-		if (kind !== 'daily') {
-			// Queued now, so it reaches the server before the deletion or the restored version
-			write().catch(quiet);
-			return;
-		}
-		fsMod.getDoc(entryRef)
-			.then(d => d.exists(), () => false)
-			.then(exists => exists ? undefined : write())
-			.catch(quiet);
+		});
 	}
 
 	/** The versions kept of a hero, newest first; null if none were. */
