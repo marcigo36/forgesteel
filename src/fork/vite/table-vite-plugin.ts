@@ -8,6 +8,7 @@ import type { Plugin } from 'vite';
  *   and their visits shouldn't land in forgesteel.net's statistics. A do-nothing gtag takes its
  *   place, because upstream's code calls gtag directly (for example on every hero save) and
  *   would throw without it.
+ * - Points the home-screen icon (iPhone, iPad) at ours, in public/fork/.
  */
 const GTAG_STUB = '<script>window.gtag = function () {};</script>';
 
@@ -25,6 +26,19 @@ export const removeAnalytics = (html: string): string => {
 	return stripped.replace('</head>', `\t${GTAG_STUB}\n</head>`);
 };
 
+const UPSTREAM_TOUCH_ICON = 'href="/apple-touch-icon.png"';
+
+/**
+ * The table build's index.html: the home-screen icon is ours (public/fork/apple-touch-icon.png).
+ */
+export const swapTouchIcon = (html: string): string => {
+	// If upstream moved or renamed its icon, stop the build rather than quietly ship upstream's
+	if (!html.includes(UPSTREAM_TOUCH_ICON)) {
+		throw new Error('table-vite-plugin: upstream\'s apple-touch-icon link in index.html changed; update the pattern that replaces it');
+	}
+	return html.replace(UPSTREAM_TOUCH_ICON, 'href="/fork/apple-touch-icon.png"');
+};
+
 export const tableVitePlugin = (): Plugin => {
 	let isTableBuild = false;
 
@@ -39,7 +53,7 @@ export const tableVitePlugin = (): Plugin => {
 				if (!isTableBuild) {
 					return html;
 				}
-				return removeAnalytics(html);
+				return swapTouchIcon(removeAnalytics(html));
 			}
 		}
 	};

@@ -50,13 +50,13 @@ export default defineConfig({
 				dir: 'ltr',
 				icons: [
 					{
-						src: 'icon-192.png',
+						src: 'fork/icon-192.png', // FORK: our icon
 						sizes: '192x192',
 						type: 'image/png',
 						purpose: 'any'
 					},
 					{
-						src: 'shield.png',
+						src: 'fork/icon-512.png', // FORK: our icon
 						sizes: '512x512',
 						type: 'image/png',
 						purpose: 'any'
@@ -65,7 +65,7 @@ export default defineConfig({
 						// Padded so the whole shield sits inside the maskable safe
 						// zone (centred circle, 80% of the canvas). The unpadded
 						// icons above lose ~24% of the glyph to Android's mask.
-						src: 'icon-maskable-512.png',
+						src: 'fork/icon-maskable-512.png', // FORK: our icon
 						sizes: '512x512',
 						type: 'image/png',
 						purpose: 'maskable'

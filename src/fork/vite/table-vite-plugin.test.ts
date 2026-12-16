@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
+import { removeAnalytics, swapTouchIcon } from '@/fork/vite/table-vite-plugin';
 import { readFileSync } from 'node:fs';
-import { removeAnalytics } from '@/fork/vite/table-vite-plugin';
 
 describe('removeAnalytics', () => {
 	const html = readFileSync('index.html', 'utf8');
@@ -19,5 +19,21 @@ describe('removeAnalytics', () => {
 	test('stops the build if upstream rewords the tag', () => {
 		const reworded = html.replace('<!-- Google tag (gtag.js) -->', '<!-- Analytics -->');
 		expect(() => removeAnalytics(reworded)).toThrow(/analytics tag/);
+	});
+});
+
+describe('swapTouchIcon', () => {
+	const html = readFileSync('index.html', 'utf8');
+
+	test('points the home-screen icon at ours, which exists', () => {
+		const result = swapTouchIcon(html);
+		expect(result).toContain('href="/fork/apple-touch-icon.png"');
+		expect(result).not.toContain('href="/apple-touch-icon.png"');
+		expect(readFileSync('public/fork/apple-touch-icon.png').length).toBeGreaterThan(0);
+	});
+
+	test('stops the build if upstream moves its icon', () => {
+		const moved = html.replace('href="/apple-touch-icon.png"', 'href="/icons/apple-touch-icon.png"');
+		expect(() => swapTouchIcon(moved)).toThrow(/apple-touch-icon/);
 	});
 });
